@@ -1,0 +1,13 @@
+{
+  "name": "phone-controller",
+  "private": true,
+  "workspaces": [
+    "shared",
+    "server",
+    "phone"
+  ],
+  "scripts": {
+    "dev:server": "npm run dev -w server",
+    "dev:phone": "npm run dev -w phone"
+  }
+}

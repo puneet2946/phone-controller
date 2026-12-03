@@ -1,0 +1,9 @@
+{
+    "name": "@pc/server",
+    "version": "0.0.1",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "dev": "tsx watch src/index.ts"
+    }
+}
