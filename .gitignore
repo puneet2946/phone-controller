@@ -4,3 +4,9 @@ dist
 *.pem
 *.key
 .DS_Store/server/native/keyboard-bridge
+
+# macOS generated files
+.DS_Store
+
+# Generated native binary
+/server/native/keyboard-bridge
