@@ -3,4 +3,4 @@ dist
 .env
 *.pem
 *.key
-.DS_Store
+.DS_Store/server/native/keyboard-bridge
