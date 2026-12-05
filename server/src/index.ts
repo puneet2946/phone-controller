@@ -1,14 +1,15 @@
-
 import { WebSocket, WebSocketServer } from "ws";
 import { PairingManager } from "./pairing";
 import { PhoneClient } from "./client";
 import { KeyboardBridge, ControlProcessor } from "./input";
+import { MidiBridge } from "./midi";
 
 const PORT = 8080;
-
 const pairing = new PairingManager();
+
 const keyboard = new KeyboardBridge();
-const controls = new ControlProcessor(keyboard);
+const midi = new MidiBridge();
+const controls = new ControlProcessor(keyboard, midi);
 
 const wss = new WebSocketServer({
   port: PORT,
@@ -29,10 +30,7 @@ wss.on("connection", (socket, request) => {
   new PhoneClient(socket, pairing, {
     onAuthenticated: (clientSocket) => {
       if (shuttingDown) return false;
-
-      if (activeController && activeController !== clientSocket) {
-        return false;
-      }
+      if (activeController && activeController !== clientSocket) return false;
 
       activeController = clientSocket;
       console.log("Phone authenticated. Controller is active.");
@@ -45,6 +43,7 @@ wss.on("connection", (socket, request) => {
 
     onAction: (message) => {
       keyboard.performAction(message.action);
+      midi.performAction(message.action);
     },
 
     onDisconnected: (clientSocket) => {
@@ -66,6 +65,7 @@ function shutdown(): void {
   console.log("\nShutting down controller server...");
 
   controls.close();
+  midi.close();
   keyboard.close();
 
   if (activeController?.readyState === WebSocket.OPEN) {

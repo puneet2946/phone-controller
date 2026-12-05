@@ -11,6 +11,7 @@ let package = Package(
     products: [
         .library(name: "MidiReceiverCore", targets: ["MidiReceiverCore"]),
         .executable(name: "mac-midi-receiver", targets: ["MacMidiReceiver"]),
+        .executable(name: "mac-midi-output", targets: ["MacMidiOutput"]),
     ],
     targets: [
         .target(
@@ -18,6 +19,13 @@ let package = Package(
         ),
         .executableTarget(
             name: "MacMidiReceiver",
+            dependencies: ["MidiReceiverCore"],
+            linkerSettings: [
+                .linkedFramework("CoreMIDI"),
+            ]
+        ),
+        .executableTarget(
+            name: "MacMidiOutput",
             dependencies: ["MidiReceiverCore"],
             linkerSettings: [
                 .linkedFramework("CoreMIDI"),

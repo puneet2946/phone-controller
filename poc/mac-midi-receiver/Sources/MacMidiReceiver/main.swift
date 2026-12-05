@@ -327,44 +327,51 @@ final class MidiReceiverService: @unchecked Sendable {
         _ eventListPtr: UnsafePointer<MIDIEventList>,
         fromExternalSource sourceEndpoint: MIDIEndpointRef
     ) {
-        let nowNs = monotonicNs()
         let sourceLabel: String = if sourceEndpoint == 0 {
             "virtual-in"
         } else {
-            state.withLock { $0.connectedSources[sourceEndpoint]?.name ?? "src-\(sourceEndpoint)" }
+            state.withLock { $0.connectedSources[sourceEndpoint]?.name ?? "src-\\(sourceEndpoint)" }
         }
 
         for packet in eventListPtr.unsafeSequence() {
             let words = MIDIEventPacket.WordCollection(packet)
-            guard let firstWord = words.first else { continue }
 
-            let gapMs = state.withLock { s -> Double? in
-                s.silenceTriggered = false
-                return s.tracker.recordPacket(atNs: nowNs)
-            }
-
-            if let event = Midi1UmpCodec.decodeWord(firstWord) {
-                let shouldPrint: Bool
-                switch event {
-                case .noteOn, .noteOff:
-                    shouldPrint = true
-                case .controlChange, .pitchBend:
-                    shouldPrint = !summaryOnly
+            for word in words {
+                let nowNs = monotonicNs()
+                let gapMs = state.withLock { s -> Double? in
+                    s.silenceTriggered = false
+                    return s.tracker.recordPacket(atNs: nowNs)
                 }
 
-                if shouldPrint {
-                    let gapStr = gapMs.map { String(format: " (+%.2f ms)", $0) } ?? ""
-                    log("[\(sourceLabel)] \(event.summary)\(gapStr)")
-                }
+                if let event = Midi1UmpCodec.decodeWord(word) {
+                    let shouldPrint: Bool
 
-                if echoEnabled && sourceEndpoint != 0 {
-                    if case .noteOn = event {
-                        echoWordToMatchingDestinations(firstWord, sourceName: sourceLabel)
+                    switch event {
+                    case .noteOn, .noteOff:
+                        shouldPrint = true
+                    case .controlChange, .pitchBend:
+                        shouldPrint = !summaryOnly
                     }
+
+                    if shouldPrint {
+                        let gapStr = gapMs.map {
+                            String(format: " (+%.2f ms)", $0)
+                        } ?? ""
+
+                        log("[\(sourceLabel)] \(event.summary)\(gapStr)")
+                    }
+
+                    if echoEnabled && sourceEndpoint != 0 {
+                        if case .noteOn = event {
+                            echoWordToMatchingDestinations(
+                                word,
+                                sourceName: sourceLabel
+                            )
+                        }
+                    }
+                } else if !summaryOnly {
+                    log("[\(sourceLabel)] UMP raw: 0x\(String(format: "%08X", word))")
                 }
-            } else if !summaryOnly {
-                let hexWords = words.map { String(format: "0x%08X", $0) }.joined(separator: " ")
-                log("[\(sourceLabel)] UMP raw: \(hexWords)")
             }
         }
     }

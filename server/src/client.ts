@@ -139,6 +139,11 @@ export class PhoneClient {
         accepted: true,
         sessionToken: token,
       });
+        this.send({
+          type: "status",
+          connected: true,
+          message: "Controller connected.",
+        });
 
       return;
     }
@@ -169,6 +174,11 @@ export class PhoneClient {
         type: "resumeResult",
         accepted: true,
       });
+      this.send({
+        type: "status",
+        connected: true,
+        message: "Controller connected.",
+      });
 
       return;
     }
@@ -184,11 +194,6 @@ export class PhoneClient {
     clearTimeout(this.authTimer);
     this.state = "authenticated";
 
-    this.send({
-      type: "status",
-      connected: true,
-      message: "Controller connected.",
-    });
 
     return true;
   }

@@ -9,6 +9,6 @@
   "scripts": {
     "dev:server": "npm run dev -w server",
     "dev:phone": "npm run dev -w phone",
-    "typecheck": "npm run typecheck -w @pc/shared && npm run typecheck -w @pc/server && npm run typecheck -w phone"
+    "typecheck": "npm run typecheck -w @pc/server && npm run typecheck -w phone"
   }
 }

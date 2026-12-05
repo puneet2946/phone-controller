@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import type { ControlsState, DiscreteAction } from "@pc/shared";
+import type { MidiBridge } from "./midi";
 
 type Key =
   | "left"
@@ -22,6 +23,7 @@ export class KeyboardBridge {
     const executable = fileURLToPath(
       new URL("../native/keyboard-bridge", import.meta.url),
     );
+
     this.process = spawn(executable, [], {
       stdio: ["pipe", "pipe", "inherit"],
     });
@@ -59,9 +61,7 @@ export class KeyboardBridge {
 
   private send(command: object): void {
     const stdin = this.process.stdin;
-
     if (!this.ready || !stdin || !stdin.writable) return;
-
     stdin.write(`${JSON.stringify(command)}\n`);
   }
 
@@ -81,7 +81,6 @@ export class KeyboardBridge {
     if (this.ready) {
       this.send({ type: "releaseAll" });
     }
-
     this.heldKeys.clear();
   }
 
@@ -122,16 +121,21 @@ export class ControlProcessor {
   };
 
   private lastSnapshotAt = 0;
+  private midiReleased = false;
   private readonly failsafeMs = 250;
   private readonly tick: ReturnType<typeof setInterval>;
 
-  constructor(private readonly keyboard: KeyboardBridge) {
+  constructor(
+    private readonly keyboard: KeyboardBridge,
+    private readonly midi: MidiBridge,
+  ) {
     this.tick = setInterval(() => this.process(), 1000 / 60);
   }
 
   update(state: ControlsState): void {
     this.latestState = state;
     this.lastSnapshotAt = Date.now();
+    this.midiReleased = false;
   }
 
   private process(): void {
@@ -140,6 +144,12 @@ export class ControlProcessor {
       Date.now() - this.lastSnapshotAt > this.failsafeMs
     ) {
       this.keyboard.releaseAll();
+
+      if (!this.midiReleased) {
+        this.midi.releaseAll();
+        this.midiReleased = true;
+      }
+
       return;
     }
 
@@ -149,6 +159,8 @@ export class ControlProcessor {
     this.keyboard.setKey("right", steering > 0.15);
     this.keyboard.setKey("throttle", throttle > 0.1);
     this.keyboard.setKey("brake", brake > 0.1);
+
+    this.midi.update(this.latestState);
   }
 
   releaseAll(): void {
@@ -160,6 +172,8 @@ export class ControlProcessor {
     };
 
     this.keyboard.releaseAll();
+    this.midi.releaseAll();
+    this.midiReleased = true;
   }
 
   close(): void {

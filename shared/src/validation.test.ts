@@ -1,6 +1,6 @@
 
 import { describe, it, expect } from "vitest";
-import { isControlsSnapshotMessage } from "./validation";
+import { isClientMessage, isControlsSnapshotMessage } from "./validation";
 
 describe("isControlsSnapshotMessage", () => {
     const validMessage = {
@@ -104,5 +104,40 @@ describe("isControlsSnapshotMessage", () => {
                 state: null,
             }),
         ).toBe(false);
+    });
+});
+
+
+describe("isClientMessage", () => {
+    it.each([
+        [{ type: "hello", protocolVersion: 1 }],
+        [{ type: "pair", pairingCode: "123456" }],
+        [{ type: "resume", sessionToken: "session-token" }],
+        [{
+            type: "controls",
+            sequence: 1,
+            state: { steering: 0, throttle: 0.5, brake: 0 },
+        }],
+        [{ type: "action", actionId: "action-1", action: "gearUp" }],
+        [{ type: "action", actionId: "action-2", action: "gearDown" }],
+        [{ type: "action", actionId: "action-3", action: "drs" }],
+        [{ type: "action", actionId: "action-4", action: "pause" }],
+    ])("accepts valid client messages", (message) => {
+        expect(isClientMessage(message)).toBe(true);
+    });
+
+    it.each([
+        null,
+        undefined,
+        "hello",
+        {},
+        { type: "hello", protocolVersion: "1" },
+        { type: "pair", pairingCode: "" },
+        { type: "resume", sessionToken: "" },
+        { type: "action", actionId: "", action: "gearUp" },
+        { type: "action", actionId: "1", action: "invalid" },
+        { type: "unknown" },
+    ])("rejects invalid client messages", (message) => {
+        expect(isClientMessage(message)).toBe(false);
     });
 });

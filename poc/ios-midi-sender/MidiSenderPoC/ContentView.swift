@@ -4,7 +4,7 @@ import CoreMotion
 struct ContentView: View {
     @Bindable var model: MidiSenderViewModel
     @State private var motionManager = CMMotionManager()
-    @State private var steeringRollBaseline: Double?
+    @State private var steeringPitchBaseline: Double?
     @State private var filteredSteering: Double = 0
     @State private var brakeTouchPoint = UnitPoint(x: 0.5, y: 0.5)
     @State private var throttleTouchPoint = UnitPoint(x: 0.5, y: 0.5)
@@ -32,19 +32,29 @@ struct ContentView: View {
                 if paused {
                     pauseOverlay
                 }
+                if !model.isConnected {
+                    pairingOverlay
+                }
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
-        .ignoresSafeArea()
+        .ignoresSafeArea(.container, edges: .all)
         .preferredColorScheme(.dark)
         .statusBarHidden()
         .onAppear {
             model.keepScreenAwake = true
             startTiltSteering()
+            model.autoConnectIfPaired()
         }
         .onDisappear {
             stopTiltSteering()
             model.keepScreenAwake = false
+        }
+        .onChange(of: throttle) { _, value in
+            model.updatePressureControls(throttle: Double(value), brake: Double(brake))
+        }
+        .onChange(of: brake) { _, value in
+            model.updatePressureControls(throttle: Double(throttle), brake: Double(value))
         }
     }
 
@@ -131,6 +141,7 @@ struct ContentView: View {
         HStack {
             Button {
                 drsActive.toggle()
+                model.sendAction("drs")
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "wind")
@@ -171,9 +182,12 @@ struct ContentView: View {
 
             Button {
                 paused.toggle()
+                model.sendAction("pause")
                 if paused {
                     brake = 0
                     throttle = 0
+                    model.updatePressureControls(throttle: 0, brake: 0)
+                    model.updateSteering(0)
                 }
             } label: {
                 HStack(spacing: 5) {
@@ -201,11 +215,16 @@ struct ContentView: View {
 
             HStack(spacing: 8) {
                 gearButton(title: "GEAR DOWN", symbol: "minus") {
-                    gear = max(1, gear - 1)
+                    if gear > 1 {
+                        gear -= 1
+                        model.sendAction("gearDown")
+                    }
                 }
-
                 gearButton(title: "GEAR UP", symbol: "plus") {
-                    gear = min(8, gear + 1)
+                    if gear < 8 {
+                        gear += 1
+                        model.sendAction("gearUp")
+                    }
                 }
             }
             .frame(height: 39)
@@ -307,9 +326,9 @@ struct ContentView: View {
             return
         }
 
-        steeringRollBaseline = nil
+        steeringPitchBaseline = nil
         filteredSteering = 0
-        motionManager.deviceMotionUpdateInterval = 1.0 / 120.0
+        motionManager.deviceMotionUpdateInterval = 1.0 / 60.0
 
         motionManager.startDeviceMotionUpdates(
             using: .xArbitraryZVertical,
@@ -317,17 +336,17 @@ struct ContentView: View {
         ) { motion, error in
             guard let motion, error == nil else { return }
 
-            // Roll tracks rotation around the device's x-axis.
-            // In landscape, this captures the phone's left/right lean.
-            let currentRoll = motion.attitude.roll
+            // Pitch tracks left/right tilt in the tested phone orientation.
+            // Forward/backward movement is excluded from this measurement.
+            let currentPitch = motion.attitude.pitch
 
             // Calibrate the user's natural holding angle at startup.
-            if steeringRollBaseline == nil {
-                steeringRollBaseline = currentRoll
+            if steeringPitchBaseline == nil {
+                steeringPitchBaseline = currentPitch
                 return
             }
 
-            guard let baseline = steeringRollBaseline else { return }
+            guard let baseline = steeringPitchBaseline else { return }
 
             if paused {
                 filteredSteering = 0
@@ -337,8 +356,8 @@ struct ContentView: View {
 
             // Wrap the difference so crossing +/- pi does not cause a jump.
             let difference = atan2(
-                sin(currentRoll - baseline),
-                cos(currentRoll - baseline)
+                sin(currentPitch - baseline),
+                cos(currentPitch - baseline)
             )
 
             let deadzone = 0.018
@@ -360,7 +379,7 @@ struct ContentView: View {
 
     private func stopTiltSteering() {
         motionManager.stopDeviceMotionUpdates()
-        steeringRollBaseline = nil
+        steeringPitchBaseline = nil
         filteredSteering = 0
         model.updateSteering(0)
     }
@@ -388,23 +407,23 @@ struct ContentView: View {
                 .padding(11)
             }
             .contentShape(Rectangle())
-            .gesture(
+            .simultaneousGesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { gesture in
                         guard !paused else { return }
 
                         let x = min(1, max(0, gesture.location.x / max(geo.size.width, 1)))
                         let y = min(1, max(0, gesture.location.y / max(geo.size.height, 1)))
-
                         touchPoint.wrappedValue = UnitPoint(x: x, y: y)
-
-                        // Immediate full response on touch; keep glow active
-                        // at full intensity for as long as the finger is down.
-                        value.wrappedValue = 1
                     }
-                    .onEnded { _ in
-                        value.wrappedValue = 0
-                    }
+            )
+            .onLongPressGesture(
+                minimumDuration: 0,
+                maximumDistance: 10_000,
+                pressing: { isPressing in
+                    value.wrappedValue = (!paused && isPressing) ? 1 : 0
+                },
+                perform: {}
             )
         }
         .accessibilityLabel(title)
@@ -435,6 +454,99 @@ struct ContentView: View {
         .buttonStyle(.plain)
     }
 
+    private var pairingOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.88).ignoresSafeArea()
+
+            VStack(spacing: 10) {
+                // Scrollable content: fields remain reachable on short screens.
+                ScrollView {
+                    VStack(spacing: 12) {
+                        Image(systemName: "antenna.radiowaves.left.and.right")
+                            .font(.system(size: 27, weight: .light))
+                            .foregroundStyle(gold)
+
+                        Text("CONNECT TO MAC")
+                            .font(.system(size: 14, weight: .bold))
+                            .tracking(2)
+                            .foregroundStyle(.white)
+
+                        Text("Connect your iPhone and Mac to the same Wi-Fi network.")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.white.opacity(0.6))
+                            .multilineTextAlignment(.center)
+
+                        TextField("Mac IP address", text: $model.serverHost)
+                            .font(.system(size: 13, weight: .medium))
+                            .keyboardType(.decimalPad)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .padding(11)
+                            .background(graphite, in: RoundedRectangle(cornerRadius: 9))
+
+                        SecureField("6-digit pairing code", text: $model.pairingCodeInput)
+                            .font(.system(size: 13, weight: .medium))
+                            .keyboardType(.numberPad)
+                            .textContentType(.oneTimeCode)
+                            .padding(11)
+                            .background(graphite, in: RoundedRectangle(cornerRadius: 9))
+
+                        Text(model.connectionMessage)
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(model.isConnecting ? gold : .white.opacity(0.65))
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+
+                        if model.hasSavedSession {
+                            Button("RESET SAVED PAIRING") {
+                                model.forgetPairedSession()
+                            }
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.55))
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .frame(maxWidth: 330)
+                    .padding(.vertical, 8)
+                }
+                .scrollIndicators(.hidden)
+                .frame(maxHeight: .infinity)
+
+                // Pinned action: stays outside the scroll view.
+                Button {
+                    model.connectToServer()
+                } label: {
+                    HStack(spacing: 7) {
+                        if model.isConnecting {
+                            ProgressView()
+                                .tint(graphite)
+                                .scaleEffect(0.8)
+                        }
+
+                        Text(model.isConnecting ? "CONNECTING..." : "PAIR CONTROLLER")
+                            .font(.system(size: 10, weight: .bold))
+                            .tracking(1.1)
+                    }
+                    .foregroundStyle(graphite)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(gold, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(model.isConnecting)
+            }
+            .frame(maxWidth: 330)
+            .frame(maxHeight: .infinity)
+            .padding(18)
+            .background(panel, in: RoundedRectangle(cornerRadius: 18))
+            .overlay {
+                RoundedRectangle(cornerRadius: 18)
+                    .stroke(gold.opacity(0.3), lineWidth: 1)
+            }
+            .padding(16)
+        }
+    }
+
     private var pauseOverlay: some View {
         ZStack {
             Color.black.opacity(0.72).ignoresSafeArea()
@@ -451,6 +563,7 @@ struct ContentView: View {
 
                 Button {
                     paused = false
+                    model.sendAction("pause")
                 } label: {
                     Text("RESUME DRIVE")
                         .font(.system(size: 9, weight: .bold))

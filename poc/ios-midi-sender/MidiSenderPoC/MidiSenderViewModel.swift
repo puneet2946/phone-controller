@@ -358,6 +358,31 @@ final class MidiSenderViewModel {
     var logs: [String] = []
     var startupError: String?
 
+    var serverHost = UserDefaults.standard.string(forKey: "PhoneController.serverHost")
+        ?? "10.7.31.10"
+    var pairingCodeInput = ""
+    var serverConnected = false
+    var connectionMessage = "Not connected"
+    var isConnecting = false
+
+    @ObservationIgnored
+    private var webSocket: URLSessionWebSocketTask?
+
+    @ObservationIgnored
+    private var heartbeatTask: Task<Void, Never>?
+
+    @ObservationIgnored
+    private var receiveTask: Task<Void, Never>?
+
+    @ObservationIgnored
+    private var sessionToken = UserDefaults.standard.string(
+        forKey: "PhoneController.sessionToken"
+    )
+
+    private var controlThrottle = 0.0
+    private var controlBrake = 0.0
+    private var controlSequence = 0
+
     private let transport = MidiTransportService()
     private var rttSumMs: Double = 0
 
@@ -370,7 +395,16 @@ final class MidiSenderViewModel {
     }
 
     var isConnected: Bool {
-        activeDestination != nil
+        serverConnected
+    }
+
+    var hasSavedSession: Bool {
+        sessionToken != nil
+    }
+
+    func autoConnectIfPaired() {
+        guard sessionToken != nil, !serverConnected, !isConnecting else { return }
+        connectToServer()
     }
 
     init() {
@@ -415,6 +449,275 @@ final class MidiSenderViewModel {
         }
     }
 
+    func connectToServer() {
+        guard !isConnecting else { return }
+
+        let host = serverHost.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !host.isEmpty else {
+            connectionMessage = "Enter your Mac's IP address."
+            return
+        }
+
+        guard sessionToken != nil || pairingCodeInput.count == 6 else {
+            connectionMessage = "Enter the six-digit pairing code."
+            return
+        }
+
+        UserDefaults.standard.set(host, forKey: "PhoneController.serverHost")
+        isConnecting = true
+        connectionMessage = "Connecting to Mac..."
+
+        Task { @MainActor in
+            await establishServerConnection(host: host)
+        }
+    }
+
+    private func establishServerConnection(host: String) async {
+        disconnectSocketOnly()
+
+        guard let url = URL(string: "ws://\(host):8080") else {
+            isConnecting = false
+            connectionMessage = "Invalid Mac IP address."
+            return
+        }
+
+        let task = URLSession.shared.webSocketTask(with: url)
+        webSocket = task
+        task.resume()
+
+        do {
+            try await sendJSON([
+                "type": "hello",
+                "protocolVersion": 1
+            ], using: task)
+
+            let hello = try await receiveJSON(from: task)
+            guard hello["type"] as? String == "helloResult",
+                  hello["accepted"] as? Bool == true else {
+                throw ConnectionError.handshakeRejected(
+                    hello["reason"] as? String ?? "Protocol handshake failed."
+                )
+            }
+
+            if let token = sessionToken {
+                try await sendJSON([
+                    "type": "resume",
+                    "sessionToken": token
+                ], using: task)
+            } else {
+                try await sendJSON([
+                    "type": "pair",
+                    "pairingCode": pairingCodeInput
+                ], using: task)
+            }
+
+            let auth = try await receiveJSON(from: task)
+            let authType = auth["type"] as? String
+
+            guard auth["accepted"] as? Bool == true,
+                  authType == "pairResult" || authType == "resumeResult" else {
+                throw ConnectionError.authenticationRejected(
+                    auth["reason"] as? String ?? "Pairing or session resume failed."
+                )
+            }
+
+            if authType == "pairResult",
+               let token = auth["sessionToken"] as? String {
+                sessionToken = token
+                UserDefaults.standard.set(
+                    token,
+                    forKey: "PhoneController.sessionToken"
+                )
+                pairingCodeInput = ""
+            }
+
+            let status = try await receiveJSON(from: task)
+            guard status["type"] as? String == "status",
+                  status["connected"] as? Bool == true else {
+                throw ConnectionError.handshakeRejected(
+                    status["message"] as? String ?? "Server did not confirm connection."
+                )
+            }
+
+            serverConnected = true
+            isConnecting = false
+            connectionMessage = "Connected to Mac"
+            controlSequence = 0
+            appendLog("Authenticated with Mac server")
+
+            heartbeatTask = Task { @MainActor [weak self] in
+                while !Task.isCancelled {
+                    guard let self else { break }
+                    await self.sendControlSnapshot()
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+            }
+
+            receiveTask = Task { @MainActor [weak self] in
+                await self?.listenForServerMessages(using: task)
+            }
+        } catch {
+            task.cancel(with: .goingAway, reason: nil)
+            if webSocket === task {
+                webSocket = nil
+            }
+            serverConnected = false
+            isConnecting = false
+            connectionMessage = error.localizedDescription
+            appendLog("Server connection failed: \(error.localizedDescription)")
+        }
+    }
+
+    private enum ConnectionError: LocalizedError {
+        case handshakeRejected(String)
+        case authenticationRejected(String)
+        case invalidResponse
+
+        var errorDescription: String? {
+            switch self {
+            case .handshakeRejected(let message),
+                 .authenticationRejected(let message):
+                return message
+            case .invalidResponse:
+                return "Received an invalid server response."
+            }
+        }
+    }
+
+    private func sendJSON(
+        _ object: [String: Any],
+        using task: URLSessionWebSocketTask
+    ) async throws {
+        let data = try JSONSerialization.data(withJSONObject: object)
+        guard let string = String(data: data, encoding: .utf8) else {
+            throw ConnectionError.invalidResponse
+        }
+        try await task.send(.string(string))
+    }
+
+    private func receiveJSON(
+        from task: URLSessionWebSocketTask
+    ) async throws -> [String: Any] {
+        let message = try await task.receive()
+        let data: Data
+
+        switch message {
+        case .string(let string):
+            data = Data(string.utf8)
+        case .data(let receivedData):
+            data = receivedData
+        @unknown default:
+            throw ConnectionError.invalidResponse
+        }
+
+        guard let object = try JSONSerialization.jsonObject(with: data)
+                as? [String: Any] else {
+            throw ConnectionError.invalidResponse
+        }
+        return object
+    }
+
+    private func sendControlSnapshot() async {
+        guard serverConnected, let task = webSocket else { return }
+
+        controlSequence += 1
+        let snapshot: [String: Any] = [
+            "type": "controls",
+            "sequence": controlSequence,
+            "state": [
+                "steering": steering,
+                "throttle": controlThrottle,
+                "brake": controlBrake
+            ]
+        ]
+
+        do {
+            try await sendJSON(snapshot, using: task)
+        } catch {
+            handleSocketFailure(error)
+        }
+    }
+
+    func updatePressureControls(throttle: Double, brake: Double) {
+        controlThrottle = min(1, max(0, throttle))
+        controlBrake = min(1, max(0, brake))
+    }
+
+    func sendAction(_ action: String) {
+        guard serverConnected, let task = webSocket else { return }
+
+        let message: [String: Any] = [
+            "type": "action",
+            "actionId": UUID().uuidString,
+            "action": action
+        ]
+
+        Task {
+            do {
+                try await sendJSON(message, using: task)
+            } catch {
+                handleSocketFailure(error)
+            }
+        }
+    }
+
+    private func listenForServerMessages(
+        using task: URLSessionWebSocketTask
+    ) async {
+        while !Task.isCancelled {
+            do {
+                let message = try await receiveJSON(from: task)
+                if message["type"] as? String == "status",
+                   message["connected"] as? Bool == false {
+                    serverConnected = false
+                    connectionMessage = "Mac server disconnected"
+                    break
+                }
+                if message["type"] as? String == "error" {
+                    connectionMessage = message["message"] as? String
+                        ?? "Server reported an error."
+                }
+            } catch {
+                handleSocketFailure(error)
+                break
+            }
+        }
+    }
+
+    private func handleSocketFailure(_ error: Error) {
+        guard serverConnected || isConnecting else { return }
+        serverConnected = false
+        isConnecting = false
+        connectionMessage = "Connection lost: \(error.localizedDescription)"
+        heartbeatTask?.cancel()
+        heartbeatTask = nil
+        appendLog(connectionMessage)
+    }
+
+    private func disconnectSocketOnly() {
+        heartbeatTask?.cancel()
+        heartbeatTask = nil
+        receiveTask?.cancel()
+        receiveTask = nil
+        webSocket?.cancel(with: .goingAway, reason: nil)
+        webSocket = nil
+        serverConnected = false
+    }
+
+    func disconnectFromServer() {
+        disconnectSocketOnly()
+        isConnecting = false
+        connectionMessage = "Disconnected"
+        appendLog("Disconnected from Mac server")
+    }
+
+    func forgetPairedSession() {
+        disconnectFromServer()
+        sessionToken = nil
+        UserDefaults.standard.removeObject(forKey: "PhoneController.sessionToken")
+        connectionMessage = "Pairing cleared. Enter a new code."
+    }
+
     func selectDestination(_ id: MIDIEndpointRef) {
         transport.selectDestination(id)
     }
@@ -424,8 +727,8 @@ final class MidiSenderViewModel {
     }
 
     func updateSteering(_ value: Double) {
-        steering = value
-        transport.updateSteering(value, sendImmediately: streamRate == .off)
+        steering = min(1, max(-1, value))
+        transport.updateSteering(steering, sendImmediately: streamRate == .off)
     }
 
     func setStreamRate(_ rate: StreamRate) {
@@ -445,6 +748,7 @@ final class MidiSenderViewModel {
         rttSamples = 0
     }
     func shutdown() {
+        disconnectFromServer()
         transport.stop()
         keepScreenAwake = false
         appendLog("CoreMIDI transport shut down")
@@ -459,6 +763,7 @@ final class MidiSenderViewModel {
             appendLog("ScenePhase -> inactive")
         case .background:
             appendLog("ScenePhase -> background")
+            disconnectFromServer()
             if streamRate != .off {
                 setStreamRate(.off)
                 appendLog("Background safety: continuous MIDI stream stopped")
