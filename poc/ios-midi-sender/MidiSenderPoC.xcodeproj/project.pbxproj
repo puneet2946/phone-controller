@@ -11,9 +11,11 @@
 		AA0000020000000000000002 /* MidiSenderViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000020000000000000002 /* MidiSenderViewModel.swift */; };
 		AA0000030000000000000003 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000030000000000000003 /* ContentView.swift */; };
 		AA0000040000000000000004 /* MidiReceiverCore in Frameworks */ = {isa = PBXBuildFile; productRef = DD0000010000000000000001 /* MidiReceiverCore */; };
+		B73B23F930C4CEA700C0368B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B73B23F830C4CEA700C0368B /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		B73B23F830C4CEA700C0368B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		BB0000010000000000000001 /* MidiSenderPoCApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MidiSenderPoCApp.swift; sourceTree = "<group>"; };
 		BB0000020000000000000002 /* MidiSenderViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MidiSenderViewModel.swift; sourceTree = "<group>"; };
 		BB0000030000000000000003 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
@@ -46,6 +48,7 @@
 				BB0000010000000000000001 /* MidiSenderPoCApp.swift */,
 				BB0000020000000000000002 /* MidiSenderViewModel.swift */,
 				BB0000030000000000000003 /* ContentView.swift */,
+				B73B23F830C4CEA700C0368B /* Assets.xcassets */,
 			);
 			path = MidiSenderPoC;
 			sourceTree = "<group>";
@@ -122,6 +125,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B73B23F930C4CEA700C0368B /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -254,12 +258,17 @@
 		660000030000000000000003 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = NO;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = MidiSenderPoC/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Controller;
+				"INFOPLIST_KEY_CFBundleDisplayName[sdk=iphoneos*]" = Controller;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.racing-games";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -283,12 +292,17 @@
 		660000040000000000000004 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = NO;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = MidiSenderPoC/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Controller;
+				"INFOPLIST_KEY_CFBundleDisplayName[sdk=iphoneos*]" = Controller;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.racing-games";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
