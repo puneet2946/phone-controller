@@ -1,176 +1,289 @@
-# Phone Controller
+  <h1>PHONE CONTROLLER</h1>
 
-Turn an iPhone into a low-latency tilt-steering racing controller for macOS.
+  <p><strong>Your iPhone. Your racing cockpit.</strong></p>
 
-The iPhone app captures **CoreMotion** tilt steering and multi-control touch inputs (throttle, brake, gears, DRS, pause) and streams them to a Mac server, which translates them into **virtual CoreMIDI controller signals** and **native macOS keyboard events** with built-in disconnect failsafes.
+  <p>
+    A motion-driven racing controller for macOS, built with SwiftUI, CoreMotion,
+    WebSockets and CoreMIDI.
+  </p>
+
+  <p>
+    <a href="#overview">Overview</a> ·
+    <a href="#architecture">Architecture</a> ·
+    <a href="#controls">Controls</a> ·
+    <a href="#getting-started">Get started</a> ·
+    <a href="#safety">Safety</a>
+  </p>
+
+  <p>
+    <img src="https://img.shields.io/badge/platform-iOS%20%2B%20macOS-111827?style=flat-square" alt="iOS and macOS" />
+    <img src="https://img.shields.io/badge/client-SwiftUI-111827?style=flat-square&logo=swift&logoColor=white" alt="SwiftUI" />
+    <img src="https://img.shields.io/badge/server-Node.js%20%2B%20TypeScript-111827?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js and TypeScript" />
+    <img src="https://img.shields.io/badge/output-CoreMIDI-111827?style=flat-square" alt="CoreMIDI" />
+  </p>
+
+</div>
 
 ---
+
+## Overview
+
+**PhoneController turns an iPhone into a tactile racing controller for your Mac.**
+
+Tilt the phone to steer. Press and hold to accelerate or brake. Trigger gears and driving actions from a purpose-built landscape interface. The iPhone streams controller state over your local network to a Mac application stack, where the inputs are translated into virtual MIDI messages and native keyboard events.
+
+The project brings together a native iOS experience, a TypeScript control server and lightweight Swift system bridges — with a focus on responsive input, predictable behaviour and safe release of controls when a connection is interrupted.
+
+> **Built around a simple idea:** use the motion sensors and touch surface already in your hand to create a more physical way to control racing games on a Mac.
+
+## At a glance
+
+| | |
+|---|---|
+| **Controller** | Native SwiftUI app, designed for landscape use |
+| **Connection** | WebSocket over a shared local network |
+| **Mac runtime** | Node.js + TypeScript |
+| **MIDI output** | Virtual CoreMIDI source named `PhoneController` |
+| **Keyboard output** | Native macOS events through a Swift bridge |
+| **Input model** | Continuous steering and pedal values, plus discrete actions |
+| **Failsafe** | 250 ms control watchdog |
 
 ## Architecture
 
-```
-┌──────────────────────────────────────────┐
-│        iPhone App (SwiftUI + iOS)        │
-│   poc/ios-midi-sender/MidiSenderPoC      │
-│                                          │
-│ • CoreMotion tilt steering (60 Hz)       │
-│ • Touch drag steer, Throttle & Brake     │
-│ • Gear Up/Down, DRS, Pause               │
-│ • WebSocket client (20 Hz snapshots)     │
-│ • CoreMIDI IDAM transport (wired PoC)    │
-└────────────────────┬─────────────────────┘
-                     │  ws://<Mac-IP>:8080 (JSON)
-                     ▼
-┌──────────────────────────────────────────┐
-│        Mac Server (Node + TypeScript)    │
-│                server/                   │
-│                                          │
-│ • Pairing & single-controller auth       │
-│ • Runtime message validation (@pc/shared)│
-│ • 60 Hz ControlProcessor + 250ms failsafe│
-└───────────┬──────────────────┬───────────┘
-            │ stdin JSON       │ stdin JSON
-            ▼                  ▼
-┌───────────────────┐  ┌───────────────────┐
-│  mac-midi-output  │  │  keyboard-bridge  │
-│  (Swift CoreMIDI) │  │  (Swift CGEvent)  │
-│                   │  │                   │
-│ Virtual Source:   │  │ Posts HID key     │
-│ "PhoneController" │  │ presses via       │
-│ 14-bit PitchBend, │  │ .cghidEventTap    │
-│ CC 20/21, Notes   │  │                   │
-└───────────────────┘  └───────────────────┘
+The system is split into four focused layers. Each layer has a clear responsibility, keeping the iPhone interface separate from macOS input handling.
+
+```mermaid
+flowchart TD
+    A["iPhone · SwiftUI Controller"] -->|"WebSocket · JSON snapshots"| B["Mac · Node.js / TypeScript Server"]
+    B -->|"Validated control state"| C["Control Processor"]
+    C -->|"JSON over stdin"| D["Swift CoreMIDI Bridge"]
+    C -->|"JSON over stdin"| E["Swift Keyboard Bridge"]
+    D --> F["Virtual MIDI Source · PhoneController"]
+    E --> G["macOS Keyboard Events"]
+    F --> H["MIDI-compatible applications"]
+    G --> I["Keyboard-controlled games"]
 ```
 
----
+### 01 — iPhone controller
 
-## Repository Structure
+The native iOS app captures motion and touch input, presents the racing interface and maintains the controller session.
 
-| Path | Description |
-| :--- | :--- |
-| [poc/ios-midi-sender](file:///Users/puneetkumar/phone-controller/poc/ios-midi-sender) | Native SwiftUI iOS controller app (`MidiSenderPoC.xcodeproj`), including tilt steering, landscape racing UI, WebSocket client, and CoreMIDI IDAM transport. |
-| [poc/mac-midi-receiver](file:///Users/puneetkumar/phone-controller/poc/mac-midi-receiver) | Swift 6 package containing `MidiReceiverCore` (UMP MIDI 1.0 codec + rate tracker), `mac-midi-output` (virtual CoreMIDI source used by the server), and `mac-midi-receiver` (USB/IDAM MIDI diagnostic CLI). |
-| [server](file:///Users/puneetkumar/phone-controller/server) | Node.js + TypeScript WebSocket server (`@pc/server`) handling pairing, session resume, 60 Hz control ticks, failsafes, and native Swift bridges. |
-| [server/native/KeyboardBridge.swift](file:///Users/puneetkumar/phone-controller/server/native/KeyboardBridge.swift) | Native Swift CLI using CoreGraphics (`CGEvent`) to inject keyboard presses on macOS. |
-| [shared](file:///Users/puneetkumar/phone-controller/shared) | Shared TypeScript protocol types (`@pc/shared`), runtime type guards, and Vitest suite. |
-| [phone](file:///Users/puneetkumar/phone-controller/phone) | Early React + Vite web client prototype (pairing handshake only; superseded by the native iOS app). |
-| [docs/PROTOCOL.md](file:///Users/puneetkumar/phone-controller/docs/PROTOCOL.md) | Protocol design questions and notes. |
+- CoreMotion-based tilt steering with neutral calibration, deadzone and smoothing.
+- Touch-driven throttle and brake controls.
+- Gear up/down, DRS and pause actions.
+- WebSocket connection, pairing and session resume.
+- Landscape-first controller interface.
 
----
+### 02 — Mac server
 
-## Implemented Features
+The Node.js + TypeScript server is the local coordination layer.
 
-### Native iOS Controller (`MidiSenderPoC`)
-- **Landscape racing UI:** Dark graphite & gold layout with speed HUD, live steering indicator, DRS toggle, gear selector (`1`–`8`), and pause overlay.
-- **Tilt steering (`CoreMotion`):** Auto-calibrates neutral pitch on launch, applies deadzone (`0.018` rad) and smoothing (`0.72` EMA), reaches full lock at `0.30` rad (~17°), and supports touch-drag override.
-- **Pedals & discrete actions:** Throttle (`0..1`), Brake (`0..1`) with radial touch feedback, plus `gearUp`, `gearDown`, `drs`, and `pause`.
-- **Session persistence:** Saves Mac host IP and `sessionToken` in `UserDefaults` for automatic reconnects.
-- **Background & screen-awake safety:** Keeps screen awake while driving (`isIdleTimerDisabled`) and disconnects/stops streams when backgrounded or terminated.
+- Handles pairing and authenticated session resumption.
+- Validates incoming messages against shared protocol rules.
+- Processes continuous controller state and discrete actions.
+- Sends validated input to the native output bridges.
+- Releases active controls when the client disconnects or control updates stop.
 
-### Mac Server & Native Bridges
-- **Authentication & pairing:** 6-digit single-use pairing code (`timingSafeEqual`), 32-byte hex session token for reconnects, 10-second unauthenticated timeout, 16 KB `maxPayload`, and single active controller enforcement.
-- **Dual output pipeline (`60 Hz` tick):**
-  - **CoreMIDI (`mac-midi-output`):** Exposes virtual MIDI source `"PhoneController"` on macOS with 14-bit Pitch Bend steering, CC 20/21 pedals, and Note 60–63 actions.
-  - **Keyboard (`KeyboardBridge.swift`):** Maps steering (`|steering| > 0.15`), throttle/brake (`> 0.1`), and discrete actions (`80 ms` tap) to macOS virtual keycodes.
+### 03 — CoreMIDI output
 
----
+The Swift MIDI bridge creates a virtual MIDI source named **`PhoneController`**. MIDI-compatible applications can select it as an input.
 
-## Protocol & Input Mapping
+| Input | MIDI message | Channel |
+|---|---|---:|
+| Steering | 14-bit Pitch Bend | 1 |
+| Throttle | CC 20 | 1 |
+| Brake | CC 21 | 1 |
+| Gear up | Note 60 pulse | 1 |
+| Gear down | Note 61 pulse | 1 |
+| DRS | Note 62 pulse | 1 |
+| Pause | Note 63 pulse | 1 |
 
-### Handshake Flow
-1. Phone connects to `ws://<Mac-IP>:8080` and sends `hello` (`protocolVersion: 1`).
-2. Server responds with `helloResult`.
-3. Phone sends either `pair` (6-digit `pairingCode`) or `resume` (`sessionToken`).
-4. Server responds with `pairResult` / `resumeResult`, followed by `status` (`connected: true`).
-5. Phone streams `controls` snapshots at **20 Hz** (every 50 ms) and edge-triggered `action` messages with unique `actionId`s. Out-of-order snapshots (`sequence <= lastSequence`) are dropped.
+### 04 — Keyboard output
 
-### Output Mapping
+A separate Swift bridge translates controller state into macOS keyboard events. This path is useful for games and applications that accept keyboard input rather than MIDI.
 
-| Logical Input | Range / Type | Virtual MIDI (`PhoneController`, Ch 1) | Keyboard (`KeyboardBridge`) |
-| :--- | :--- | :--- | :--- |
-| `steering` | `-1.0 ... +1.0` | 14-bit Pitch Bend (`0`..`16383`, center `8192`) | Left (`123`) `< -0.15`, Right (`124`) `> 0.15` |
-| `throttle` | `0.0 ... 1.0` | CC `20` (`0..127`) | Up Arrow (`126`) `> 0.1` |
-| `brake` | `0.0 ... 1.0` | CC `21` (`0..127`) | Down Arrow (`125`) `> 0.1` |
-| `gearUp` | Discrete | Note `60` (`80 ms` pulse) | `x` (`7`) |
-| `gearDown` | Discrete | Note `61` (`80 ms` pulse) | `z` (`6`) |
-| `drs` | Discrete | Note `62` (`80 ms` pulse) | Space (`49`) |
-| `pause` | Discrete | Note `63` (`80 ms` pulse) | Escape (`53`) |
+The MIDI and keyboard paths are independent outputs from the Mac server; using one does not require replacing the other.
 
----
+## Controls
 
-## Prerequisites
+| iPhone input | Behaviour | Output |
+|---|---|---|
+| Tilt left / right | Steering | Pitch Bend; left/right keyboard input |
+| Touch throttle | Accelerate while pressed | CC 20; Up Arrow |
+| Touch brake | Brake while pressed | CC 21; Down Arrow |
+| Gear up | One-shot action | Note 60; `X` |
+| Gear down | One-shot action | Note 61; `Z` |
+| DRS | One-shot action | Note 62; Space |
+| Pause | One-shot action | Note 63; Escape |
 
-- **macOS 14+** (developed and tested on Apple Silicon macOS with Swift 6)
-- **Xcode** (required to build and deploy the iOS app to a physical iPhone)
-- **Node.js 20+** and **npm**
-- **macOS Accessibility permission** for your terminal / Node process so `CGEvent` can inject keyboard events (**System Settings → Privacy & Security → Accessibility**)
+Continuous controls use normalized values:
 
----
+- **Steering:** `-1.0` (full left) to `+1.0` (full right).
+- **Throttle:** `0.0` (released) to `1.0` (fully pressed).
+- **Brake:** `0.0` (released) to `1.0` (fully pressed).
 
-## Getting Started
+Discrete actions are sent as individual events rather than being held as continuous values.
 
-### 1. Install JavaScript workspace dependencies
+## Repository structure
+
+```text
+phone-controller/
+├── poc/
+│   ├── ios-midi-sender/
+│   │   └── MidiSenderPoC/          # Native iOS controller
+│   └── mac-midi-receiver/
+│       ├── Sources/
+│       │   ├── MacMidiOutput/      # Virtual CoreMIDI output bridge
+│       │   └── MacMidiReceiver/    # MIDI receiver / diagnostics
+│       └── Package.swift
+├── server/
+│   ├── src/                        # WebSocket server and control pipeline
+│   └── native/
+│       └── KeyboardBridge.swift    # macOS keyboard event bridge
+├── shared/
+│   └── src/                        # Shared protocol and validation
+├── phone/                          # Earlier web-client prototype
+├── docs/
+│   └── PROTOCOL.md                 # Protocol notes
+├── package.json
+└── README.md
+```
+
+## Getting started
+
+PhoneController currently targets a Mac and a physical iPhone on the same trusted local network.
+
+### Requirements
+
+- macOS 14 or later.
+- Xcode, with an Apple ID team configured for signing the iOS app.
+- A physical iPhone.
+- Node.js 20 or later and npm.
+- Swift 6 toolchain.
+- macOS Accessibility permission for the terminal or process that runs the keyboard bridge, if you use keyboard output.
+
+### 1. Clone and install
+
 ```bash
+git clone https://github.com/puneet2946/phone-controller.git
+cd phone-controller
 npm install
 ```
 
-### 2. Build the native Mac bridges
+### 2. Build the native Mac components
+
 ```bash
-# Build the CoreMIDI virtual output and receiver binaries
+# Build the CoreMIDI package
 swift build --package-path poc/mac-midi-receiver
 
-# Compile the CGEvent keyboard bridge
-swiftc server/native/KeyboardBridge.swift -o server/native/keyboard-bridge
+# Build the keyboard event bridge
+swiftc server/native/KeyboardBridge.swift \
+  -o server/native/keyboard-bridge
 ```
 
 ### 3. Start the Mac server
+
 ```bash
 npm run dev:server
 ```
-Note the **6-digit pairing code** printed in the terminal and your Mac's local IP address (for example, `ipconfig getifaddr en0`).
 
-### 4. Build & run the iOS app
-1. Open the Xcode project:
-   ```bash
-   open poc/ios-midi-sender/MidiSenderPoC.xcodeproj
-   ```
-2. Select the **MidiSenderPoC** target → **Signing & Capabilities** → choose your Apple ID team.
-3. Select your connected iPhone and run (**Cmd + R**).
-4. Enter your Mac's LAN IP and the 6-digit pairing code shown by the server.
+The server prints a six-digit pairing code when it starts. Keep this terminal running while using the controller.
 
----
+Find your Mac's local IP address (for example, on Wi-Fi):
 
-## Testing & Verification
+```bash
+ipconfig getifaddr en0
+```
 
-Run TypeScript typechecks and all shared protocol unit tests:
+### 4. Build and run the iPhone app
+
+Open the Xcode project:
+
+```bash
+open poc/ios-midi-sender/MidiSenderPoC.xcodeproj
+```
+
+Then:
+
+1. Select the `MidiSenderPoC` scheme.
+2. Open **Signing & Capabilities** and select your Apple Developer team.
+3. Connect your iPhone and select it as the run destination.
+4. Build and run with **⌘R**.
+5. In the app, enter your Mac's local IP address and the pairing code printed by the server.
+
+Keep both devices on the same trusted local network. After pairing, the app can use its saved session to reconnect.
+
+### 5. Select the MIDI source
+
+In your MIDI-compatible Mac application, open its MIDI input settings and select **`PhoneController`**.
+
+For keyboard-controlled games, grant Accessibility permission to the terminal or app running the keyboard bridge in:
+
+**System Settings → Privacy & Security → Accessibility**
+
+The exact MIDI or keyboard setup varies by application.
+
+## Development & testing
+
+Run the shared protocol checks:
+
 ```bash
 npm run typecheck
 npm test -w @pc/shared
 ```
 
-Run Swift unit tests for the CoreMIDI UMP codec and packet-rate tracker:
+Run the Swift package tests:
+
 ```bash
 swift test --package-path poc/mac-midi-receiver
 ```
 
-Run the standalone CoreMIDI loopback self-test or listen for wired USB/IDAM MIDI events:
+Run the CoreMIDI receiver in diagnostic mode:
+
 ```bash
-swift run --package-path poc/mac-midi-receiver mac-midi-receiver --self-test
 swift run --package-path poc/mac-midi-receiver mac-midi-receiver --summary-only
 ```
 
----
+These checks cover protocol validation and the Swift MIDI package. For a complete hardware check, launch the Mac server, pair the iPhone and verify that steering, pedals and discrete actions reach the selected Mac output.
 
-## Failsafes & Safety Guarantees
+## Safety & failure handling
 
-- **250 ms silence watchdog (Server + MIDI bridge):** Both `ControlProcessor` (`server/src/input.ts`) and `mac-midi-output` independently reset steering/pedals and release all held keys if no control snapshot arrives within **250 ms**.
-- **Disconnect & shutdown cleanup:** Active controller disconnects, iOS app backgrounding (`scenePhase == .background`), and `SIGINT`/`SIGTERM` server shutdowns immediately trigger `releaseAll()`.
-- **Allow-listed actions:** Clients only send logical controls (`steering`, `throttle`, `brake`, `gearUp`, `gearDown`, `drs`, `pause`), never raw macOS keycodes.
+A controller should not leave inputs stuck when a phone sleeps, disconnects or loses network connectivity.
 
----
+PhoneController includes several safeguards:
+
+- **Control watchdog:** the server and MIDI output bridge independently monitor incoming control updates. A 250 ms timeout resets continuous MIDI controls.
+- **Disconnect cleanup:** when the active controller disconnects, the server releases active outputs.
+- **Shutdown cleanup:** server shutdown handling releases active controls.
+- **Input validation:** the server accepts defined logical controls and actions rather than arbitrary macOS keycodes.
+- **Session protection:** pairing uses a short-lived code and reconnects use a session token.
+
+**Network note:** the current local connection uses `ws://` on the LAN, not TLS-encrypted `wss://`. Use a trusted private network and do not expose the server port directly to the public internet.
 
 ## Roadmap
 
-- End-to-end validation of **wired USB-C CoreMIDI (IDAM)** as the primary transport for minimal latency without Wi-Fi dependency.
-- Configurable deadzone, steering sensitivity, linearity curves, and per-game key/MIDI profiles.
-- Evaluation of a native macOS companion app / virtual HID gamepad backend to replace the Node.js server and binary keyboard steering.
+The next areas of exploration are:
+
+- Configurable steering sensitivity, deadzone and response curves.
+- Per-game control profiles for MIDI and keyboard mappings.
+- A native macOS companion app to simplify server lifecycle and device discovery.
+- Evaluation of a virtual HID gamepad output for broader game compatibility.
+- Further transport experiments, including a wired connection path.
+
+Roadmap items are explorations, not claims about current functionality.
+
+## Project status
+
+PhoneController has a working iPhone-to-Mac control path with live steering, throttle, brake, discrete actions and virtual CoreMIDI output. The codebase is an active personal engineering project; compatibility and setup may vary across games and MIDI applications.
+
+## Author
+
+**Puneet Kumar** · [@puneet2946](https://github.com/puneet2946)
+
+---
+
+<div align="center">
+
+  <sub>Designed to make the phone in your hand feel like a controller built for the track.</sub>
+
+</div>
