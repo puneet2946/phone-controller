@@ -8,6 +8,7 @@ final class PhoneControllerMacUITests: XCTestCase {
     @MainActor
     func testMainWindowDisplaysCoreStatusElementsAndCapturesStates() throws {
         let app = XCUIApplication()
+        app.launchArguments = ["--no-auto-start"]
         app.launch()
 
         let window = app.windows["PhoneController"]

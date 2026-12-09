@@ -2,39 +2,50 @@ import AppKit
 import Foundation
 import Observation
 
-/// Observable state container for the Phase 2 PhoneControllerMac shell.
-/// Note: USB-C transport (`usbmuxd`) and child process management belong to Phases 3-5.
+/// Observable state container for PhoneControllerMac.
+/// Coordinates connection state presentation (Phase 2) with internal engine lifecycle management (Phase 3).
+/// Note: USB-C `usbmuxd` device transport belongs to Phase 4.
 @MainActor
 @Observable
 final class CompanionViewModel {
     private static let maxDiagnosticEntries = 100
 
     var connectionState: ConnectionState
-    var engineStatus: EngineStatus
-    var midiOutputState: OutputBridgeState
-    var keyboardOutputState: OutputBridgeState
     var settings: CompanionSettings
     var diagnostics: [DiagnosticEntry]
 
     var isDiagnosticsPresented: Bool = false
     var activePreset: PreviewConnectionPreset
 
+    let lifecycleManager: ProcessLifecycleManager
+    let manageProcesses: Bool
     let transportPolicy: TransportPolicy = .usbCOnly
     let midiEndpointName: String = "PhoneController"
 
-    init(initialPreset: PreviewConnectionPreset = .disconnected) {
+    private var previewEngineStatus: EngineStatus = .standby
+    private var previewMidiState: OutputBridgeState = .ready
+    private var previewKeyboardState: OutputBridgeState = .ready
+
+    init(
+        initialPreset: PreviewConnectionPreset = .disconnected,
+        lifecycleManager: ProcessLifecycleManager? = nil,
+        manageProcesses: Bool = false
+    ) {
         self.settings = CompanionSettings()
         self.connectionState = .disconnected
-        self.engineStatus = .standby
-        self.midiOutputState = .ready
-        self.keyboardOutputState = .ready
         self.diagnostics = []
         self.activePreset = initialPreset
+        self.manageProcesses = manageProcesses
+        self.lifecycleManager = lifecycleManager ?? ProcessLifecycleManager()
+
+        self.lifecycleManager.onDiagnosticEvent = { [weak self] severity, subsystem, message in
+            self?.log(severity: severity, subsystem: subsystem, message: message)
+        }
 
         log(
             severity: .info,
             subsystem: "Shell",
-            message: "PhoneControllerMac companion interface initialized (Phase 2 UI shell)."
+            message: "PhoneControllerMac companion initialized."
         )
         log(
             severity: .transport,
@@ -47,15 +58,124 @@ final class CompanionViewModel {
         }
     }
 
+    // MARK: - Live Subsystem State
+
+    var engineStatus: EngineStatus {
+        guard manageProcesses else {
+            return previewEngineStatus
+        }
+
+        if case .failed(let failure) = lifecycleManager.controllerServerState {
+            return .fault(failure.message)
+        }
+        if case .failed(let failure) = lifecycleManager.midiReceiverState {
+            return .fault(failure.message)
+        }
+        if lifecycleManager.isTransitioning
+            || lifecycleManager.controllerServerState == .starting
+            || lifecycleManager.midiReceiverState == .starting
+        {
+            return .initializing
+        }
+        if lifecycleManager.allEnginesRunning {
+            if let pairingCode = lifecycleManager.pairingCode {
+                return .running(activeSessionLabel: "Engines active · Pairing \(pairingCode)")
+            }
+            return .running(activeSessionLabel: "Server & MIDI receiver active")
+        }
+        return .standby
+    }
+
+    var midiOutputState: OutputBridgeState {
+        guard settings.midiOutputEnabled else {
+            return .disabled
+        }
+        guard manageProcesses else {
+            return previewMidiState
+        }
+
+        switch lifecycleManager.midiOutputBridgeState {
+        case .ready:
+            if case .connected = connectionState {
+                return .streaming
+            }
+            return .ready
+        case .starting:
+            return .ready
+        case .failed:
+            return .permissionRequired("Check MIDI bridge diagnostics")
+        case .permissionRequired(let note):
+            return .permissionRequired(note)
+        case .idle, .stopped:
+            return .ready
+        }
+    }
+
+    var keyboardOutputState: OutputBridgeState {
+        guard settings.keyboardOutputEnabled else {
+            return .disabled
+        }
+        guard manageProcesses else {
+            return previewKeyboardState
+        }
+
+        switch lifecycleManager.keyboardBridgeState {
+        case .ready:
+            if !lifecycleManager.accessibilityTrusted {
+                return .permissionRequired("Accessibility authorization needed")
+            }
+            if case .connected = connectionState {
+                return .streaming
+            }
+            return .ready
+        case .starting:
+            return .ready
+        case .permissionRequired(let note):
+            return .permissionRequired(note)
+        case .failed:
+            return .permissionRequired("Check keyboard bridge diagnostics")
+        case .idle, .stopped:
+            return lifecycleManager.accessibilityTrusted
+                ? .ready
+                : .permissionRequired("Accessibility authorization needed")
+        }
+    }
+
+    var engineFootnote: String {
+        guard manageProcesses else {
+            return settings.autoArmEngineOnConnect
+                ? "Auto-arm enabled"
+                : "Manual engine start configured"
+        }
+
+        switch (lifecycleManager.controllerServerState, lifecycleManager.midiReceiverState) {
+        case (.running(let srvPID), .running(let midiPID)):
+            return "Server PID \(srvPID) · MIDI PID \(midiPID)"
+        case (.failed, _), (_, .failed):
+            return lifecycleManager.lastError ?? "Inspect Diagnostics for error log"
+        case (.starting, _), (_, .starting):
+            return "Starting MIDI receiver & controller server..."
+        case (.stopping, _), (_, .stopping):
+            return "Stopping internal engines..."
+        default:
+            return settings.autoArmEngineOnConnect
+                ? "Auto-start enabled · Click Start to launch"
+                : "Manual start configured"
+        }
+    }
+
     var midiStatusSummary: String {
         guard settings.midiOutputEnabled else {
             return "Muted in Settings"
+        }
+        if manageProcesses, let telemetry = lifecycleManager.midiTelemetrySummary {
+            return telemetry
         }
         switch midiOutputState {
         case .ready:
             return "Virtual port \"\(midiEndpointName)\" · Ch \(settings.midiChannel)"
         case .streaming:
-            return "Streaming CC1 / CC11 / CC12 · Ch \(settings.midiChannel)"
+            return "Streaming CC20 / CC21 · Ch \(settings.midiChannel)"
         case .disabled:
             return "Muted in Settings"
         case .permissionRequired(let note):
@@ -79,15 +199,38 @@ final class CompanionViewModel {
         }
     }
 
+    // MARK: - Process Lifecycle Controls
+
+    func startEnginesIfConfigured() async {
+        guard manageProcesses, settings.autoArmEngineOnConnect else { return }
+        await lifecycleManager.startAll()
+    }
+
+    func toggleEngines() async {
+        guard manageProcesses else { return }
+        if lifecycleManager.hasAnyActiveProcess {
+            await lifecycleManager.stopAll()
+        } else {
+            await lifecycleManager.startAll()
+        }
+    }
+
+    func restartEngines() async {
+        guard manageProcesses else { return }
+        await lifecycleManager.restartAll()
+    }
+
+    // MARK: - Preview / State Inspection
+
     /// Transitions the Phase 2 UI shell across all four required connection states for inspection.
     func applyPreviewPreset(_ preset: PreviewConnectionPreset) {
         activePreset = preset
         switch preset {
         case .disconnected:
             connectionState = .disconnected
-            engineStatus = .standby
-            midiOutputState = settings.midiOutputEnabled ? .ready : .disabled
-            keyboardOutputState = settings.keyboardOutputEnabled ? .ready : .disabled
+            previewEngineStatus = .standby
+            previewMidiState = settings.midiOutputEnabled ? .ready : .disabled
+            previewKeyboardState = settings.keyboardOutputEnabled ? .ready : .disabled
             log(
                 severity: .info,
                 subsystem: "Connection",
@@ -99,9 +242,9 @@ final class CompanionViewModel {
                 deviceName: "iPhone 15 Pro",
                 stage: .socketTunnel
             )
-            engineStatus = .initializing
-            midiOutputState = settings.midiOutputEnabled ? .ready : .disabled
-            keyboardOutputState = settings.keyboardOutputEnabled ? .ready : .disabled
+            previewEngineStatus = .initializing
+            previewMidiState = settings.midiOutputEnabled ? .ready : .disabled
+            previewKeyboardState = settings.keyboardOutputEnabled ? .ready : .disabled
             log(
                 severity: .transport,
                 subsystem: "USB-C",
@@ -118,9 +261,9 @@ final class CompanionViewModel {
                 sessionDurationText: "04:18"
             )
             connectionState = .connected(telemetry)
-            engineStatus = .running(activeSessionLabel: "120 Hz telemetry pipeline")
-            midiOutputState = settings.midiOutputEnabled ? .streaming : .disabled
-            keyboardOutputState = settings.keyboardOutputEnabled ? .streaming : .disabled
+            previewEngineStatus = .running(activeSessionLabel: "120 Hz telemetry pipeline")
+            previewMidiState = settings.midiOutputEnabled ? .streaming : .disabled
+            previewKeyboardState = settings.keyboardOutputEnabled ? .streaming : .disabled
             log(
                 severity: .transport,
                 subsystem: "Connection",
@@ -135,9 +278,9 @@ final class CompanionViewModel {
                 remediation: "Reconnect the USB-C cable directly to your Mac and confirm \"Trust This Computer\" on iPhone."
             )
             connectionState = .error(err)
-            engineStatus = .fault("Session halted (E-USB-02)")
-            midiOutputState = settings.midiOutputEnabled ? .ready : .disabled
-            keyboardOutputState = .permissionRequired("Review Accessibility & cable status")
+            previewEngineStatus = .fault("Session halted (E-USB-02)")
+            previewMidiState = settings.midiOutputEnabled ? .ready : .disabled
+            previewKeyboardState = .permissionRequired("Review Accessibility & cable status")
             log(
                 severity: .error,
                 subsystem: "USB-C",
@@ -148,12 +291,14 @@ final class CompanionViewModel {
 
     func setMidiOutputEnabled(_ enabled: Bool) {
         settings.midiOutputEnabled = enabled
-        if !enabled {
-            midiOutputState = .disabled
-        } else if case .connected = connectionState {
-            midiOutputState = .streaming
-        } else {
-            midiOutputState = .ready
+        if !manageProcesses {
+            if !enabled {
+                previewMidiState = .disabled
+            } else if case .connected = connectionState {
+                previewMidiState = .streaming
+            } else {
+                previewMidiState = .ready
+            }
         }
         log(
             severity: .info,
@@ -164,12 +309,14 @@ final class CompanionViewModel {
 
     func setKeyboardOutputEnabled(_ enabled: Bool) {
         settings.keyboardOutputEnabled = enabled
-        if !enabled {
-            keyboardOutputState = .disabled
-        } else if case .connected = connectionState {
-            keyboardOutputState = .streaming
-        } else {
-            keyboardOutputState = .ready
+        if !manageProcesses {
+            if !enabled {
+                previewKeyboardState = .disabled
+            } else if case .connected = connectionState {
+                previewKeyboardState = .streaming
+            } else {
+                previewKeyboardState = .ready
+            }
         }
         log(
             severity: .info,
@@ -203,6 +350,10 @@ final class CompanionViewModel {
             "Status: \(connectionState.statusLabel)",
             "Transport Policy: \(transportPolicy.rawValue) (\(transportPolicy.subtitle))",
             "Engine: \(engineStatus.title) — \(engineStatus.detail)",
+            "Swift MIDI Receiver: \(lifecycleManager.midiReceiverState.label)",
+            "Controller Server: \(lifecycleManager.controllerServerState.label)",
+            "MIDI Bridge: \(lifecycleManager.midiOutputBridgeState.shortLabel)",
+            "Keyboard Bridge: \(lifecycleManager.keyboardBridgeState.shortLabel) (Accessibility: \(lifecycleManager.accessibilityTrusted ? "Granted" : "Not Granted"))",
             "MIDI Output: \(midiStatusSummary)",
             "Keyboard Output: \(keyboardStatusSummary)",
             "",
@@ -210,6 +361,13 @@ final class CompanionViewModel {
         ]
         for entry in diagnostics {
             lines.append("[\(formatter.string(from: entry.timestamp))] [\(entry.severity.rawValue)] [\(entry.subsystem)] \(entry.message)")
+        }
+        if !lifecycleManager.consoleLogs.isEmpty {
+            lines.append("")
+            lines.append("--- Engine Console (Latest 40) ---")
+            for entry in lifecycleManager.consoleLogs.prefix(40) {
+                lines.append("[\(formatter.string(from: entry.timestamp))] [\(entry.stream.rawValue)] [\(entry.source)] \(entry.line)")
+            }
         }
         return lines.joined(separator: "\n")
     }

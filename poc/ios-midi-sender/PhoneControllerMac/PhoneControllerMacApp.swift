@@ -1,17 +1,44 @@
+import AppKit
 import SwiftUI
+
+@MainActor
+final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
+    weak var lifecycleManager: ProcessLifecycleManager?
+
+    func applicationWillTerminate(_ notification: Notification) {
+        lifecycleManager?.terminateAllSynchronously()
+    }
+}
 
 @main
 struct PhoneControllerMacApp: App {
+    @NSApplicationDelegateAdaptor(AppLifecycleDelegate.self) private var appDelegate
     @State private var model: CompanionViewModel
 
     init() {
-        let initialPreset = Self.resolveInitialPreset(from: ProcessInfo.processInfo.arguments)
-        _model = State(initialValue: CompanionViewModel(initialPreset: initialPreset))
+        let args = ProcessInfo.processInfo.arguments
+        let env = ProcessInfo.processInfo.environment
+        let initialPreset = Self.resolveInitialPreset(from: args)
+        let isPreviewEnv = env["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
+        let isUnitTestHost = env["XCTestConfigurationFilePath"] != nil || env["XCTestSessionIdentifier"] != nil
+        let autoManage = !isPreviewEnv && !isUnitTestHost && !args.contains("--no-auto-start")
+
+        let lifecycle = ProcessLifecycleManager()
+        let viewModel = CompanionViewModel(
+            initialPreset: initialPreset,
+            lifecycleManager: lifecycle,
+            manageProcesses: autoManage
+        )
+        _model = State(initialValue: viewModel)
     }
 
     var body: some Scene {
         Window("PhoneController", id: "main") {
             ContentView(model: model)
+                .task {
+                    appDelegate.lifecycleManager = model.lifecycleManager
+                    await model.startEnginesIfConfigured()
+                }
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 860, height: 560)
@@ -22,6 +49,18 @@ struct PhoneControllerMacApp: App {
                     model.isDiagnosticsPresented = true
                 }
                 .keyboardShortcut("d", modifiers: .command)
+
+                Divider()
+
+                Button(model.lifecycleManager.hasAnyActiveProcess ? "Stop Processing Engines" : "Start Processing Engines") {
+                    Task { await model.toggleEngines() }
+                }
+                .disabled(!model.manageProcesses || model.lifecycleManager.isTransitioning)
+
+                Button("Restart Processing Engines") {
+                    Task { await model.restartEngines() }
+                }
+                .disabled(!model.manageProcesses || model.lifecycleManager.isTransitioning)
 
                 Divider()
 

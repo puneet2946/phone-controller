@@ -3,17 +3,40 @@ import SwiftUI
 struct DiagnosticsView: View {
     @Bindable var model: CompanionViewModel
     @Environment(\.dismiss) private var dismiss
+    @State private var selectedTab: DiagnosticsTab = .overview
+
+    enum DiagnosticsTab: String, CaseIterable, Identifiable {
+        case overview = "Overview & Events"
+        case console = "Engine Console"
+
+        var id: String { rawValue }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 16) {
             header
-            previewStateInspector
-            transportSpecCard
-            eventLogSection
+
+            Picker("Diagnostics View", selection: $selectedTab) {
+                ForEach(DiagnosticsTab.allCases) { tab in
+                    Text(tab.rawValue).tag(tab)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+
+            if selectedTab == .overview {
+                previewStateInspector
+                transportSpecCard
+                eventLogSection
+            } else {
+                engineProcessGrid
+                engineConsoleSection
+            }
+
             footerActions
         }
         .padding(22)
-        .frame(width: 640, height: 520)
+        .frame(width: 680, height: 560)
         .background(MotorsportTheme.obsidian)
         .preferredColorScheme(.dark)
     }
@@ -25,7 +48,7 @@ struct DiagnosticsView: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(MotorsportTheme.textPrimary)
 
-                Text("Inspect connection states, USB-C transport policy, and output readiness.")
+                Text("Inspect connection states, managed runtime processes, stdout/stderr, and output readiness.")
                     .font(.system(size: 12, weight: .regular))
                     .foregroundStyle(MotorsportTheme.textSecondary)
             }
@@ -40,6 +63,8 @@ struct DiagnosticsView: View {
         }
     }
 
+    // MARK: - Overview Tab
+
     private var previewStateInspector: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -50,7 +75,7 @@ struct DiagnosticsView: View {
 
                 Spacer()
 
-                Text("Phase 2 UI Shell")
+                Text("UI State Inspector")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(MotorsportTheme.textMuted)
             }
@@ -78,7 +103,10 @@ struct DiagnosticsView: View {
             Divider().frame(height: 28).overlay(MotorsportTheme.hairline)
             specItem(title: "MIDI Destination", value: "\"\(model.midiEndpointName)\" Ch \(model.settings.midiChannel)")
             Divider().frame(height: 28).overlay(MotorsportTheme.hairline)
-            specItem(title: "USB Mux / Engine", value: "Phases 3–4")
+            specItem(
+                title: "Accessibility",
+                value: model.lifecycleManager.accessibilityTrusted ? "Granted" : "Not Granted"
+            )
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -131,7 +159,7 @@ struct DiagnosticsView: View {
                             Text(entry.subsystem)
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(MotorsportTheme.textSecondary)
-                                .frame(width: 78, alignment: .leading)
+                                .frame(width: 82, alignment: .leading)
 
                             Text(entry.message)
                                 .font(.system(size: 11.5, weight: .regular))
@@ -150,6 +178,176 @@ struct DiagnosticsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .carbonPanel(cornerRadius: 12)
+        }
+    }
+
+    // MARK: - Engine Console Tab
+
+    private var engineProcessGrid: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("MANAGED RUNTIME PROCESSES")
+                    .font(.system(size: 10, weight: .bold))
+                    .tracking(1.1)
+                    .foregroundStyle(MotorsportTheme.gold)
+
+                Spacer()
+
+                if model.manageProcesses {
+                    HStack(spacing: 8) {
+                        Button(model.lifecycleManager.hasAnyActiveProcess ? "Stop Engines" : "Start Engines") {
+                            Task { await model.toggleEngines() }
+                        }
+                        .buttonStyle(MotorsportActionButtonStyle(prominent: false))
+                        .disabled(model.lifecycleManager.isTransitioning)
+
+                        Button("Restart") {
+                            Task { await model.restartEngines() }
+                        }
+                        .buttonStyle(MotorsportActionButtonStyle(prominent: true))
+                        .disabled(model.lifecycleManager.isTransitioning)
+                    }
+                }
+            }
+
+            HStack(spacing: 10) {
+                processTile(
+                    name: "Swift MIDI Receiver",
+                    status: model.lifecycleManager.midiReceiverState.label,
+                    color: colorForProcessState(model.lifecycleManager.midiReceiverState)
+                )
+                processTile(
+                    name: "Node Controller Server",
+                    status: model.lifecycleManager.controllerServerState.label,
+                    color: colorForProcessState(model.lifecycleManager.controllerServerState)
+                )
+                processTile(
+                    name: "MIDI Output Bridge",
+                    status: model.lifecycleManager.midiOutputBridgeState.shortLabel,
+                    color: colorForBridgeState(model.lifecycleManager.midiOutputBridgeState)
+                )
+                processTile(
+                    name: "Keyboard Bridge",
+                    status: model.lifecycleManager.keyboardBridgeState.shortLabel,
+                    color: colorForBridgeState(model.lifecycleManager.keyboardBridgeState)
+                )
+            }
+        }
+        .padding(14)
+        .carbonPanel(cornerRadius: 12)
+    }
+
+    private func processTile(name: String, status: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(name)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(MotorsportTheme.textPrimary)
+
+            Text(status)
+                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                .foregroundStyle(color)
+                .lineLimit(2)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(MotorsportTheme.chassis)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(MotorsportTheme.hairline, lineWidth: 1)
+        )
+    }
+
+    private var engineConsoleSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("CAPTURED STDOUT / STDERR")
+                    .font(.system(size: 10, weight: .bold))
+                    .tracking(1.1)
+                    .foregroundStyle(MotorsportTheme.textMuted)
+
+                Spacer()
+
+                Button("Clear Console") {
+                    model.lifecycleManager.clearLogs()
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(MotorsportTheme.textSecondary)
+            }
+
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 5) {
+                    if model.lifecycleManager.consoleLogs.isEmpty {
+                        Text("No process output captured yet.")
+                            .font(.system(size: 12, weight: .regular))
+                            .foregroundStyle(MotorsportTheme.textMuted)
+                            .padding(10)
+                    } else {
+                        ForEach(model.lifecycleManager.consoleLogs) { entry in
+                            HStack(alignment: .top, spacing: 8) {
+                                Text(Self.timeFormatter.string(from: entry.timestamp))
+                                    .font(.system(size: 10.5, weight: .regular, design: .monospaced))
+                                    .foregroundStyle(MotorsportTheme.textMuted)
+
+                                Text(entry.stream.rawValue)
+                                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(entry.stream == .stderr ? MotorsportTheme.crimson : (entry.stream == .lifecycle ? MotorsportTheme.gold : MotorsportTheme.emerald))
+                                    .frame(width: 28, alignment: .leading)
+
+                                Text(entry.source)
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .foregroundStyle(MotorsportTheme.textSecondary)
+                                    .frame(width: 108, alignment: .leading)
+
+                                Text(entry.line)
+                                    .font(.system(size: 11, weight: .regular, design: .monospaced))
+                                    .foregroundStyle(MotorsportTheme.textPrimary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(MotorsportTheme.chassis)
+                            )
+                        }
+                    }
+                }
+                .padding(10)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .carbonPanel(cornerRadius: 12)
+        }
+    }
+
+    private func colorForProcessState(_ state: ProcessRunState) -> Color {
+        switch state {
+        case .stopped:
+            return MotorsportTheme.textMuted
+        case .starting, .stopping:
+            return MotorsportTheme.amber
+        case .running:
+            return MotorsportTheme.emerald
+        case .failed:
+            return MotorsportTheme.crimson
+        }
+    }
+
+    private func colorForBridgeState(_ state: DependencyBridgeState) -> Color {
+        switch state {
+        case .idle, .stopped:
+            return MotorsportTheme.textMuted
+        case .starting:
+            return MotorsportTheme.amber
+        case .ready:
+            return MotorsportTheme.emerald
+        case .permissionRequired:
+            return MotorsportTheme.amber
+        case .failed:
+            return MotorsportTheme.crimson
         }
     }
 

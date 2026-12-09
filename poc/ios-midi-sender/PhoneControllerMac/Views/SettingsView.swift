@@ -21,14 +21,14 @@ struct SettingsView: View {
                 }
         }
         .padding(20)
-        .frame(width: 490, height: 320)
+        .frame(width: 500, height: 340)
         .preferredColorScheme(.dark)
     }
 
     private var generalTab: some View {
         Form {
             Section("Controller Engine") {
-                Toggle("Auto-arm controller engine on iPhone USB-C link", isOn: $model.settings.autoArmEngineOnConnect)
+                Toggle("Auto-start processing engines on launch", isOn: $model.settings.autoArmEngineOnConnect)
                 Toggle("Capture verbose diagnostic events", isOn: $model.settings.showVerboseDiagnostics)
             }
 
@@ -71,10 +71,24 @@ struct SettingsView: View {
                     )
                 )
 
-                LabeledContent("Accessibility Access") {
-                    Text("Configured in Phase 3 Engine")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                LabeledContent("Accessibility Authorization") {
+                    HStack(spacing: 8) {
+                        Text(model.lifecycleManager.accessibilityTrusted ? "Granted" : "Required for CGEvent")
+                            .font(.caption)
+                            .foregroundStyle(model.lifecycleManager.accessibilityTrusted ? MotorsportTheme.emerald : MotorsportTheme.amber)
+
+                        Button("Refresh") {
+                            model.lifecycleManager.refreshAccessibilityStatus()
+                        }
+                        .controlSize(.small)
+
+                        if !model.lifecycleManager.accessibilityTrusted {
+                            Button("Open Settings") {
+                                PermissionsInspector.openAccessibilitySettings()
+                            }
+                            .controlSize(.small)
+                        }
+                    }
                 }
             }
         }

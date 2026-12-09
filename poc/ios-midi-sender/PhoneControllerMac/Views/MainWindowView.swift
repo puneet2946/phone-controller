@@ -31,7 +31,6 @@ struct MainWindowView: View {
         ZStack {
             MotorsportTheme.obsidian.ignoresSafeArea()
 
-            // Subtle ambient glow calibrated to the active connection state
             RadialGradient(
                 colors: [
                     heroGlowColor.opacity(0.14),
@@ -296,7 +295,7 @@ struct MainWindowView: View {
                 model.performPrimaryAction()
             }
             .buttonStyle(MotorsportActionButtonStyle(prominent: true))
-            .help("Preview connecting state in Phase 2 shell")
+            .help("Preview connecting state")
 
         case .connecting:
             Button("Cancel") {
@@ -471,9 +470,13 @@ struct MainWindowView: View {
                 subtitle: model.engineStatus.detail,
                 badgeText: model.engineStatus.title.uppercased(),
                 badgeColor: model.engineStatus.accentColor,
-                footnote: model.settings.autoArmEngineOnConnect
-                    ? "Auto-arm enabled · Phase 3 host"
-                    : "Manual engine start configured"
+                footnote: model.engineFootnote,
+                toggleAction: model.manageProcesses ? {
+                    Task { await model.toggleEngines() }
+                } : nil,
+                toggleLabel: model.manageProcesses
+                    ? (model.lifecycleManager.hasAnyActiveProcess ? "Stop" : "Start")
+                    : nil
             )
 
             SubsystemCard(
@@ -482,7 +485,7 @@ struct MainWindowView: View {
                 subtitle: model.midiStatusSummary,
                 badgeText: model.midiOutputState.badgeText,
                 badgeColor: model.midiOutputState.accentColor,
-                footnote: "Steer CC1 · Throttle CC11 · Brake CC12",
+                footnote: "Steer Pitch Bend · Throttle CC20 · Brake CC21",
                 toggleAction: {
                     model.setMidiOutputEnabled(!model.settings.midiOutputEnabled)
                 },
@@ -495,7 +498,9 @@ struct MainWindowView: View {
                 subtitle: model.keyboardStatusSummary,
                 badgeText: model.keyboardOutputState.badgeText,
                 badgeColor: model.keyboardOutputState.accentColor,
-                footnote: "DRS · Shift Up / Down HID Bridge",
+                footnote: model.lifecycleManager.accessibilityTrusted
+                    ? "Accessibility granted · DRS & Gear Shift HID"
+                    : "Requires Accessibility permission in System Settings",
                 toggleAction: {
                     model.setKeyboardOutputEnabled(!model.settings.keyboardOutputEnabled)
                 },
