@@ -1,30 +1,53 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import type { ControlsState, DiscreteAction } from "@pc/shared";
+import type { ControlOutput } from "./output";
 
-export class MidiBridge {
-  private readonly process: ChildProcess;
+const CANDIDATE_BINARIES = [
+  "../../poc/mac-midi-receiver/.build/out/Products/Debug/mac-midi-output",
+  "../../poc/mac-midi-receiver/.build/out/Products/Release/mac-midi-output",
+  "../../poc/mac-midi-receiver/.build/debug/mac-midi-output",
+  "../../poc/mac-midi-receiver/.build/release/mac-midi-output",
+];
+
+function resolveMidiBinary(): string | null {
+  for (const relativePath of CANDIDATE_BINARIES) {
+    const fullPath = fileURLToPath(new URL(relativePath, import.meta.url));
+    if (existsSync(fullPath)) {
+      return fullPath;
+    }
+  }
+  return null;
+}
+
+export class MidiBridge implements ControlOutput {
+  private readonly process: ChildProcess | null = null;
   private ready = false;
   private closing = false;
 
   constructor() {
-    const executable = fileURLToPath(
-      new URL(
-        "../../poc/mac-midi-receiver/.build/out/Products/Debug/mac-midi-output",
-        import.meta.url,
-      ),
-    );
+    const executable = resolveMidiBinary();
 
-    this.process = spawn(executable, [], {
-      stdio: ["pipe", "pipe", "inherit"],
-    });
-
-    if (!this.process.stdout || !this.process.stdin) {
-      throw new Error("MIDI bridge streams are unavailable.");
+    if (!executable) {
+      console.warn(
+        "MIDI bridge binary not found; MIDI output disabled. Build with `swift build --package-path poc/mac-midi-receiver`.",
+      );
+      return;
     }
 
-    const lines = createInterface({ input: this.process.stdout });
+    const proc = spawn(executable, [], {
+      stdio: ["pipe", "pipe", "inherit"],
+    });
+    this.process = proc;
+
+    if (!proc.stdout || !proc.stdin) {
+      console.error("MIDI bridge streams are unavailable.");
+      return;
+    }
+
+    const lines = createInterface({ input: proc.stdout });
 
     lines.on("line", (line) => {
       try {
@@ -43,19 +66,19 @@ export class MidiBridge {
       }
     });
 
-    this.process.on("error", (error) => {
+    proc.on("error", (error) => {
       this.ready = false;
       console.error("MIDI bridge error:", error);
     });
 
-    this.process.on("exit", (code) => {
+    proc.on("exit", (code) => {
       this.ready = false;
       console.log(`MIDI bridge exited with code ${code}`);
     });
   }
 
   private send(command: object): void {
-    const stdin = this.process.stdin;
+    const stdin = this.process?.stdin;
 
     if (!this.ready || !stdin || !stdin.writable || this.closing) {
       return;
@@ -86,6 +109,6 @@ export class MidiBridge {
 
     this.releaseAll();
     this.closing = true;
-    this.process.stdin?.end();
+    this.process?.stdin?.end();
   }
 }

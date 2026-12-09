@@ -11,6 +11,10 @@
 		AA0000020000000000000002 /* MidiSenderViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000020000000000000002 /* MidiSenderViewModel.swift */; };
 		AA0000030000000000000003 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000030000000000000003 /* ContentView.swift */; };
 		AA0000040000000000000004 /* MidiReceiverCore in Frameworks */ = {isa = PBXBuildFile; productRef = DD0000010000000000000001 /* MidiReceiverCore */; };
+		AA0000050000000000000005 /* ControllerTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000050000000000000005 /* ControllerTransport.swift */; };
+		AA0000060000000000000006 /* WebSocketControllerTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000060000000000000006 /* WebSocketControllerTransport.swift */; };
+		AA0000070000000000000007 /* MidiTransportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000070000000000000007 /* MidiTransportService.swift */; };
+		AA0000080000000000000008 /* TiltSteeringManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000080000000000000008 /* TiltSteeringManager.swift */; };
 		B73B23F930C4CEA700C0368B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B73B23F830C4CEA700C0368B /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
@@ -20,6 +24,10 @@
 		BB0000020000000000000002 /* MidiSenderViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MidiSenderViewModel.swift; sourceTree = "<group>"; };
 		BB0000030000000000000003 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		BB0000040000000000000004 /* MidiSenderPoC.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MidiSenderPoC.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		BB0000050000000000000005 /* ControllerTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ControllerTransport.swift; sourceTree = "<group>"; };
+		BB0000060000000000000006 /* WebSocketControllerTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebSocketControllerTransport.swift; sourceTree = "<group>"; };
+		BB0000070000000000000007 /* MidiTransportService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MidiTransportService.swift; sourceTree = "<group>"; };
+		BB0000080000000000000008 /* TiltSteeringManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TiltSteeringManager.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -48,9 +56,29 @@
 				BB0000010000000000000001 /* MidiSenderPoCApp.swift */,
 				BB0000020000000000000002 /* MidiSenderViewModel.swift */,
 				BB0000030000000000000003 /* ContentView.swift */,
+				EE0000040000000000000004 /* Transport */,
+				EE0000050000000000000005 /* Motion */,
 				B73B23F830C4CEA700C0368B /* Assets.xcassets */,
 			);
 			path = MidiSenderPoC;
+			sourceTree = "<group>";
+		};
+		EE0000040000000000000004 /* Transport */ = {
+			isa = PBXGroup;
+			children = (
+				BB0000050000000000000005 /* ControllerTransport.swift */,
+				BB0000060000000000000006 /* WebSocketControllerTransport.swift */,
+				BB0000070000000000000007 /* MidiTransportService.swift */,
+			);
+			path = Transport;
+			sourceTree = "<group>";
+		};
+		EE0000050000000000000005 /* Motion */ = {
+			isa = PBXGroup;
+			children = (
+				BB0000080000000000000008 /* TiltSteeringManager.swift */,
+			);
+			path = Motion;
 			sourceTree = "<group>";
 		};
 		EE0000030000000000000003 /* Products */ = {
@@ -139,6 +167,10 @@
 				AA0000010000000000000001 /* MidiSenderPoCApp.swift in Sources */,
 				AA0000020000000000000002 /* MidiSenderViewModel.swift in Sources */,
 				AA0000030000000000000003 /* ContentView.swift in Sources */,
+				AA0000050000000000000005 /* ControllerTransport.swift in Sources */,
+				AA0000060000000000000006 /* WebSocketControllerTransport.swift in Sources */,
+				AA0000070000000000000007 /* MidiTransportService.swift in Sources */,
+				AA0000080000000000000008 /* TiltSteeringManager.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

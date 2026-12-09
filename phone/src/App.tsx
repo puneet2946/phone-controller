@@ -36,7 +36,7 @@ function App() {
       const data = JSON.parse(event.data);
 
       switch (data.type) {
-        case "helloResult":
+        case "helloResult": {
           if (!data.accepted) {
             setConnection("error");
             setMessage(data.reason);
@@ -59,6 +59,7 @@ function App() {
             setMessage("Enter the pairing code displayed on your Mac.");
           }
           break;
+        }
 
         case "pairResult":
           if (!data.accepted) {

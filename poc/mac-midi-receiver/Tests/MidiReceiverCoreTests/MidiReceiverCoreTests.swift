@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import MidiReceiverCore
 
@@ -66,5 +67,52 @@ struct MidiReceiverCoreTests {
         #expect(abs((snapshot.minGapMs ?? -1) - 16.0) < 0.001)
         #expect(abs((snapshot.avgGapMs ?? -1) - 17.0) < 0.001)
         #expect(abs((snapshot.maxGapMs ?? -1) - 18.0) < 0.001)
+    }
+
+    @Test("ControlsSnapshot clamps out-of-range and non-finite inputs")
+    func controlsSnapshotClamping() {
+        let clamped = ControlsSnapshot(steering: 1.8, throttle: -0.5, brake: .nan)
+        #expect(clamped.steering == 1.0)
+        #expect(clamped.throttle == 0.0)
+        #expect(clamped.brake == 0.0)
+        #expect(clamped.isValid)
+    }
+
+    @Test("Wire messages encode and decode cleanly")
+    func wireProtocolCoding() throws {
+        let encodedControls = try JSONEncoder().encode(
+            ClientWireMessage.controls(
+                sequence: 42,
+                state: ControlsSnapshot(steering: -0.25, throttle: 0.8, brake: 0.0)
+            )
+        )
+        let rawObj = try JSONSerialization.jsonObject(with: encodedControls) as? [String: Any]
+        #expect(rawObj?["type"] as? String == "controls")
+        #expect(rawObj?["sequence"] as? Int == 42)
+
+        let serverJSON = Data(#"{"type":"pairResult","accepted":true,"sessionToken":"abc123"}"#.utf8)
+        let decoded = try JSONDecoder().decode(ServerWireMessage.self, from: serverJSON)
+        #expect(decoded == .pairResult(accepted: true, sessionToken: "abc123", reason: nil))
+    }
+
+    @Test("TiltSteeringProcessor calibrates baseline, deadzone, and full lock")
+    func tiltSteeringProcessor() {
+        var processor = TiltSteeringProcessor(
+            config: TiltSteeringConfig(
+                deadzoneRadians: 0.02,
+                fullLockRadians: 0.30,
+                smoothingAlpha: 1.0
+            )
+        )
+
+        // First sample captures baseline and outputs 0.
+        #expect(processor.process(pitchRadians: 0.10) == 0.0)
+        // Inside deadzone stays 0.
+        #expect(processor.process(pitchRadians: 0.115) == 0.0)
+        // Beyond deadzone + full lock saturates at +1.0.
+        #expect(processor.process(pitchRadians: 0.50) == 1.0)
+        // Opposite direction reaches -0.5 at half lock.
+        let halfLeft = processor.process(pitchRadians: 0.10 - 0.02 - 0.15)
+        #expect(abs(halfLeft - (-0.5)) < 0.001)
     }
 }

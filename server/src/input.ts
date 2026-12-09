@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import type { ControlsState, DiscreteAction } from "@pc/shared";
-import type { MidiBridge } from "./midi";
+import type { ControlOutput } from "./output";
 
 type Key =
   | "left"
@@ -14,10 +14,18 @@ type Key =
   | "drs"
   | "pause";
 
-export class KeyboardBridge {
+const ACTION_KEY_MAP: Record<DiscreteAction, Key> = {
+  gearUp: "gearUp",
+  gearDown: "gearDown",
+  drs: "drs",
+  pause: "pause",
+};
+
+export class KeyboardBridge implements ControlOutput {
   private process: ChildProcess;
   private ready = false;
   private heldKeys = new Set<Key>();
+  private tapTimers = new Map<Key, ReturnType<typeof setTimeout>>();
 
   constructor() {
     const executable = fileURLToPath(
@@ -55,6 +63,7 @@ export class KeyboardBridge {
     this.process.on("exit", (code) => {
       this.ready = false;
       this.heldKeys.clear();
+      this.clearTapTimers();
       console.error(`Keyboard bridge exited with code ${code}`);
     });
   }
@@ -65,7 +74,14 @@ export class KeyboardBridge {
     stdin.write(`${JSON.stringify(command)}\n`);
   }
 
-  setKey(key: Key, down: boolean): void {
+  private clearTapTimers(): void {
+    for (const timer of this.tapTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.tapTimers.clear();
+  }
+
+  private setKey(key: Key, down: boolean): void {
     if (!this.ready) return;
 
     if (down && !this.heldKeys.has(key)) {
@@ -77,34 +93,43 @@ export class KeyboardBridge {
     }
   }
 
+  update(state: ControlsState): void {
+    this.setKey("left", state.steering < -0.15);
+    this.setKey("right", state.steering > 0.15);
+    this.setKey("throttle", state.throttle > 0.1);
+    this.setKey("brake", state.brake > 0.1);
+  }
+
   releaseAll(): void {
+    this.clearTapTimers();
     if (this.ready) {
       this.send({ type: "releaseAll" });
     }
     this.heldKeys.clear();
   }
 
-  tap(key: Key): void {
+  private tap(key: Key): void {
     if (!this.ready || this.heldKeys.has(key)) return;
+
+    const existingTimer = this.tapTimers.get(key);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+    }
 
     this.send({ type: "keyDown", key });
 
-    setTimeout(() => {
+    const timer = setTimeout(() => {
+      this.tapTimers.delete(key);
       if (this.ready) {
         this.send({ type: "keyUp", key });
       }
     }, 80);
+
+    this.tapTimers.set(key, timer);
   }
 
   performAction(action: DiscreteAction): void {
-    const keyMap: Record<DiscreteAction, Key> = {
-      gearUp: "gearUp",
-      gearDown: "gearDown",
-      drs: "drs",
-      pause: "pause",
-    };
-
-    this.tap(keyMap[action]);
+    this.tap(ACTION_KEY_MAP[action]);
   }
 
   close(): void {
@@ -121,46 +146,43 @@ export class ControlProcessor {
   };
 
   private lastSnapshotAt = 0;
-  private midiReleased = false;
-  private readonly failsafeMs = 250;
+  private released = true;
   private readonly tick: ReturnType<typeof setInterval>;
 
   constructor(
-    private readonly keyboard: KeyboardBridge,
-    private readonly midi: MidiBridge,
+    private readonly outputs: ControlOutput[],
+    private readonly failsafeMs = 250,
+    private readonly now: () => number = () => Date.now(),
   ) {
     this.tick = setInterval(() => this.process(), 1000 / 60);
   }
 
   update(state: ControlsState): void {
     this.latestState = state;
-    this.lastSnapshotAt = Date.now();
-    this.midiReleased = false;
+    this.lastSnapshotAt = this.now();
+    this.released = false;
   }
 
-  private process(): void {
+  performAction(action: DiscreteAction): void {
+    for (const output of this.outputs) {
+      output.performAction(action);
+    }
+  }
+
+  process(): void {
     if (
       this.lastSnapshotAt === 0 ||
-      Date.now() - this.lastSnapshotAt > this.failsafeMs
+      this.now() - this.lastSnapshotAt > this.failsafeMs
     ) {
-      this.keyboard.releaseAll();
-
-      if (!this.midiReleased) {
-        this.midi.releaseAll();
-        this.midiReleased = true;
+      if (!this.released) {
+        this.releaseAll();
       }
-
       return;
     }
 
-    const { steering, throttle, brake } = this.latestState;
-
-    this.keyboard.setKey("left", steering < -0.15);
-    this.keyboard.setKey("right", steering > 0.15);
-    this.keyboard.setKey("throttle", throttle > 0.1);
-    this.keyboard.setKey("brake", brake > 0.1);
-
-    this.midi.update(this.latestState);
+    for (const output of this.outputs) {
+      output.update(this.latestState);
+    }
   }
 
   releaseAll(): void {
@@ -171,13 +193,17 @@ export class ControlProcessor {
       brake: 0,
     };
 
-    this.keyboard.releaseAll();
-    this.midi.releaseAll();
-    this.midiReleased = true;
+    for (const output of this.outputs) {
+      output.releaseAll();
+    }
+    this.released = true;
   }
 
   close(): void {
     clearInterval(this.tick);
     this.releaseAll();
+    for (const output of this.outputs) {
+      output.close();
+    }
   }
 }

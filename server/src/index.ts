@@ -5,11 +5,12 @@ import { KeyboardBridge, ControlProcessor } from "./input";
 import { MidiBridge } from "./midi";
 
 const PORT = 8080;
-const pairing = new PairingManager();
+const HEARTBEAT_INTERVAL_MS = 5_000;
 
+const pairing = new PairingManager();
 const keyboard = new KeyboardBridge();
 const midi = new MidiBridge();
-const controls = new ControlProcessor(keyboard, midi);
+const controls = new ControlProcessor([keyboard, midi]);
 
 const wss = new WebSocketServer({
   port: PORT,
@@ -17,15 +18,18 @@ const wss = new WebSocketServer({
   perMessageDeflate: false,
 });
 
+type LivenessSocket = WebSocket & { isAlive?: boolean };
+
 let activeController: WebSocket | null = null;
 let shuttingDown = false;
 
-function releaseControls(): void {
-  controls.releaseAll();
-}
-
-wss.on("connection", (socket, request) => {
+wss.on("connection", (socket: LivenessSocket, request) => {
   console.log(`Client connected from ${request.socket.remoteAddress}`);
+
+  socket.isAlive = true;
+  socket.on("pong", () => {
+    socket.isAlive = true;
+  });
 
   new PhoneClient(socket, pairing, {
     onAuthenticated: (clientSocket) => {
@@ -42,31 +46,46 @@ wss.on("connection", (socket, request) => {
     },
 
     onAction: (message) => {
-      keyboard.performAction(message.action);
-      midi.performAction(message.action);
+      controls.performAction(message.action);
     },
 
     onDisconnected: (clientSocket) => {
       if (activeController === clientSocket) {
         activeController = null;
-        releaseControls();
+        controls.releaseAll();
         console.log("Active controller disconnected.");
       } else {
         console.log("Unauthenticated client disconnected.");
       }
     },
+
+    onPairingCodeRotated: (newCode) => {
+      console.log(`Pairing code rotated after failed attempts: ${newCode}`);
+    },
   });
 });
+
+const heartbeat = setInterval(() => {
+  for (const client of wss.clients as Set<LivenessSocket>) {
+    if (client.isAlive === false) {
+      console.warn("Terminating unresponsive WebSocket client.");
+      client.terminate();
+      continue;
+    }
+    client.isAlive = false;
+    client.ping();
+  }
+}, HEARTBEAT_INTERVAL_MS);
+heartbeat.unref();
 
 function shutdown(): void {
   if (shuttingDown) return;
   shuttingDown = true;
 
   console.log("\nShutting down controller server...");
+  clearInterval(heartbeat);
 
   controls.close();
-  midi.close();
-  keyboard.close();
 
   if (activeController?.readyState === WebSocket.OPEN) {
     activeController.close(1001, "Server shutting down");

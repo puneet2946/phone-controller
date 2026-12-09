@@ -13,7 +13,11 @@ type ClientCallbacks = {
   onControls: (message: Extract<ClientMessage, { type: "controls" }>) => void;
   onAction: (message: Extract<ClientMessage, { type: "action" }>) => void;
   onDisconnected: (socket: WebSocket) => void;
+  onPairingCodeRotated?: (newCode: string) => void;
 };
+
+const HELLO_TIMEOUT_MS = 10_000;
+const AUTH_TIMEOUT_MS = 60_000;
 
 export class PhoneClient {
   private state: ClientState = "awaitingHello";
@@ -25,10 +29,7 @@ export class PhoneClient {
     private readonly pairing: PairingManager,
     private readonly callbacks: ClientCallbacks,
   ) {
-    this.authTimer = setTimeout(() => {
-      this.sendError("unauthorized", "Authentication timed out.");
-      this.socket.close(4001, "Authentication timeout");
-    }, 10_000);
+    this.authTimer = this.scheduleTimeout(HELLO_TIMEOUT_MS);
 
     this.socket.on("message", (raw) => this.handleMessage(raw.toString()));
 
@@ -36,6 +37,13 @@ export class PhoneClient {
       clearTimeout(this.authTimer);
       this.callbacks.onDisconnected(this.socket);
     });
+  }
+
+  private scheduleTimeout(delayMs: number): ReturnType<typeof setTimeout> {
+    return setTimeout(() => {
+      this.sendError("unauthorized", "Authentication timed out.");
+      this.socket.close(4001, "Authentication timeout");
+    }, delayMs);
   }
 
   private send(message: object): void {
@@ -108,43 +116,41 @@ export class PhoneClient {
     });
 
     this.state = "awaitingAuth";
+    clearTimeout(this.authTimer);
+    this.authTimer = this.scheduleTimeout(AUTH_TIMEOUT_MS);
   }
 
   private handleAuthentication(message: ClientMessage): void {
     if (message.type === "pair") {
-      const token = this.pairing.pair(message.pairingCode);
+      const outcome = this.pairing.pair(message.pairingCode, () =>
+        this.completeAuthentication(),
+      );
 
-      if (!token) {
+      if (!outcome.ok) {
+        if (outcome.rotatedCode) {
+          this.callbacks.onPairingCodeRotated?.(outcome.rotatedCode);
+        }
+
         this.send({
           type: "pairResult",
           accepted: false,
-          reason: "Invalid or expired pairing code.",
+          reason: outcome.reason,
         });
-        this.socket.close(4004, "Pairing failed");
-        return;
-      }
-
-      if (!this.completeAuthentication()) {
-        this.send({
-          type: "pairResult",
-          accepted: false,
-          reason: "Another phone is already connected.",
-        });
-        this.socket.close(4006, "Controller already active");
+        const closeCode = outcome.reason.includes("already connected") ? 4006 : 4004;
+        this.socket.close(closeCode, "Pairing failed");
         return;
       }
 
       this.send({
         type: "pairResult",
         accepted: true,
-        sessionToken: token,
+        sessionToken: outcome.sessionToken,
       });
-        this.send({
-          type: "status",
-          connected: true,
-          message: "Controller connected.",
-        });
-
+      this.send({
+        type: "status",
+        connected: true,
+        message: "Controller connected.",
+      });
       return;
     }
 
@@ -179,7 +185,6 @@ export class PhoneClient {
         connected: true,
         message: "Controller connected.",
       });
-
       return;
     }
 
@@ -193,8 +198,6 @@ export class PhoneClient {
 
     clearTimeout(this.authTimer);
     this.state = "authenticated";
-
-
     return true;
   }
 

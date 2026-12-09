@@ -1,18 +1,14 @@
+import MidiReceiverCore
 import SwiftUI
-import CoreMotion
 
 struct ContentView: View {
     @Bindable var model: MidiSenderViewModel
-    @State private var motionManager = CMMotionManager()
-    @State private var steeringPitchBaseline: Double?
-    @State private var filteredSteering: Double = 0
     @State private var brakeTouchPoint = UnitPoint(x: 0.5, y: 0.5)
     @State private var throttleTouchPoint = UnitPoint(x: 0.5, y: 0.5)
 
     @State private var throttle: CGFloat = 0
     @State private var brake: CGFloat = 0
     @State private var drsActive = false
-    @State private var paused = false
     @State private var gear = 1
 
     private let gold = Color(red: 0.91, green: 0.75, blue: 0.47)
@@ -29,7 +25,7 @@ struct ContentView: View {
                 controllerPanel
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                if paused {
+                if model.isPaused {
                     pauseOverlay
                 }
                 if !model.isConnected {
@@ -43,18 +39,18 @@ struct ContentView: View {
         .statusBarHidden()
         .onAppear {
             model.keepScreenAwake = true
-            startTiltSteering()
+            model.startTiltSteering()
             model.autoConnectIfPaired()
         }
         .onDisappear {
-            stopTiltSteering()
+            model.stopTiltSteering()
             model.keepScreenAwake = false
         }
-        .onChange(of: throttle) { _, value in
-            model.updatePressureControls(throttle: Double(value), brake: Double(brake))
-        }
-        .onChange(of: brake) { _, value in
-            model.updatePressureControls(throttle: Double(throttle), brake: Double(value))
+        .onChange(of: model.isPaused) { _, paused in
+            if paused {
+                throttle = 0
+                brake = 0
+            }
         }
     }
 
@@ -72,7 +68,9 @@ struct ContentView: View {
                         touchPoint: $brakeTouchPoint,
                         color: red,
                         alignment: .leading
-                    )
+                    ) { newBrake in
+                        model.updatePressureControls(throttle: Double(throttle), brake: newBrake)
+                    }
                     .frame(maxWidth: .infinity)
 
                     centerControls
@@ -85,7 +83,9 @@ struct ContentView: View {
                         touchPoint: $throttleTouchPoint,
                         color: green,
                         alignment: .trailing
-                    )
+                    ) { newThrottle in
+                        model.updatePressureControls(throttle: newThrottle, brake: Double(brake))
+                    }
                     .frame(maxWidth: .infinity)
                 }
                 .padding(.horizontal, 12)
@@ -133,7 +133,6 @@ struct ContentView: View {
                     }
                 }
             }
-
         }
     }
 
@@ -141,7 +140,7 @@ struct ContentView: View {
         HStack {
             Button {
                 drsActive.toggle()
-                model.sendAction("drs")
+                model.sendAction(.drs)
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "wind")
@@ -169,7 +168,9 @@ struct ContentView: View {
                     .fill(model.isConnected ? green : Color.orange)
                     .frame(width: 5, height: 5)
 
-                Text(model.isConnected ? "CONNECTED" : "LOCAL MODE")
+                Text(model.isConnected
+                    ? (model.transportMode == .usbMidi ? "USB MIDI" : "CONNECTED")
+                    : "LOCAL MODE")
                     .font(.system(size: 7, weight: .bold))
                     .tracking(1)
                     .foregroundStyle(model.isConnected ? green : .orange)
@@ -181,18 +182,11 @@ struct ContentView: View {
             Spacer()
 
             Button {
-                paused.toggle()
-                model.sendAction("pause")
-                if paused {
-                    brake = 0
-                    throttle = 0
-                    model.updatePressureControls(throttle: 0, brake: 0)
-                    model.updateSteering(0)
-                }
+                model.togglePause()
             } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: paused ? "play.fill" : "pause.fill")
-                    Text(paused ? "RESUME" : "PAUSE")
+                    Image(systemName: model.isPaused ? "play.fill" : "pause.fill")
+                    Text(model.isPaused ? "RESUME" : "PAUSE")
                 }
                 .font(.system(size: 8, weight: .bold))
                 .tracking(0.8)
@@ -217,13 +211,13 @@ struct ContentView: View {
                 gearButton(title: "GEAR DOWN", symbol: "minus") {
                     if gear > 1 {
                         gear -= 1
-                        model.sendAction("gearDown")
+                        model.sendAction(.gearDown)
                     }
                 }
                 gearButton(title: "GEAR UP", symbol: "plus") {
                     if gear < 8 {
                         gear += 1
-                        model.sendAction("gearUp")
+                        model.sendAction(.gearUp)
                     }
                 }
             }
@@ -234,12 +228,12 @@ struct ContentView: View {
 
     private var speedHUD: some View {
         VStack(spacing: 0) {
-            Text("0")
+            Text("\(gear)")
                 .font(.system(size: 27, weight: .light))
                 .monospacedDigit()
                 .foregroundStyle(.white)
 
-            Text("KM/H")
+            Text("GEAR")
                 .font(.system(size: 6, weight: .bold))
                 .tracking(1.5)
                 .foregroundStyle(gold)
@@ -259,14 +253,19 @@ struct ContentView: View {
                     .contentShape(Rectangle())
 
                 VStack(spacing: 7) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "steeringwheel")
-                        Text("TILT STEER")
-                        Image(systemName: "steeringwheel")
+                    Button {
+                        model.recalibrateSteering()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "steeringwheel")
+                            Text("TILT STEER")
+                            Image(systemName: "steeringwheel")
+                        }
+                        .font(.system(size: 8, weight: .semibold))
+                        .tracking(1.3)
+                        .foregroundStyle(.white.opacity(0.65))
                     }
-                    .font(.system(size: 8, weight: .semibold))
-                    .tracking(1.3)
-                    .foregroundStyle(.white.opacity(0.65))
+                    .buttonStyle(.plain)
 
                     ZStack {
                         Capsule()
@@ -297,7 +296,7 @@ struct ContentView: View {
                         .monospacedDigit()
                         .foregroundStyle(gold)
 
-                    Text("LIVE MOTION")
+                    Text("LIVE MOTION • TAP TO ZERO")
                         .font(.system(size: 6, weight: .bold))
                         .tracking(1.5)
                         .foregroundStyle(.white.opacity(0.35))
@@ -308,80 +307,13 @@ struct ContentView: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { gesture in
-                        guard !paused else { return }
+                        guard !model.isPaused else { return }
                         let normalized =
                             (gesture.location.x / max(geo.size.width, 1)) * 2 - 1
                         model.updateSteering(Double(min(1, max(-1, normalized))))
                     }
-                    .onEnded { _ in
-                        // Physical tilt remains active after touch is released.
-                    }
             )
         }
-    }
-
-    private func startTiltSteering() {
-        guard motionManager.isDeviceMotionAvailable else {
-            print("Aurelia Drive: Device Motion is unavailable")
-            return
-        }
-
-        steeringPitchBaseline = nil
-        filteredSteering = 0
-        motionManager.deviceMotionUpdateInterval = 1.0 / 60.0
-
-        motionManager.startDeviceMotionUpdates(
-            using: .xArbitraryZVertical,
-            to: .main
-        ) { motion, error in
-            guard let motion, error == nil else { return }
-
-            // Pitch tracks left/right tilt in the tested phone orientation.
-            // Forward/backward movement is excluded from this measurement.
-            let currentPitch = motion.attitude.pitch
-
-            // Calibrate the user's natural holding angle at startup.
-            if steeringPitchBaseline == nil {
-                steeringPitchBaseline = currentPitch
-                return
-            }
-
-            guard let baseline = steeringPitchBaseline else { return }
-
-            if paused {
-                filteredSteering = 0
-                model.updateSteering(0)
-                return
-            }
-
-            // Wrap the difference so crossing +/- pi does not cause a jump.
-            let difference = atan2(
-                sin(currentPitch - baseline),
-                cos(currentPitch - baseline)
-            )
-
-            let deadzone = 0.018
-            let magnitude = abs(difference)
-            let adjustedAngle = magnitude > deadzone
-                ? (magnitude - deadzone) * (difference < 0 ? -1 : 1)
-                : 0
-
-            // Full steering at approximately 17 degrees of roll.
-            let fullLockAngle = 0.30
-            let target = min(1, max(-1, adjustedAngle / fullLockAngle))
-
-            // High responsiveness with only light jitter filtering.
-            filteredSteering += (target - filteredSteering) * 0.72
-
-            model.updateSteering(filteredSteering)
-        }
-    }
-
-    private func stopTiltSteering() {
-        motionManager.stopDeviceMotionUpdates()
-        steeringPitchBaseline = nil
-        filteredSteering = 0
-        model.updateSteering(0)
     }
 
     private func pressureControl(
@@ -389,7 +321,8 @@ struct ContentView: View {
         value: Binding<CGFloat>,
         touchPoint: Binding<UnitPoint>,
         color: Color,
-        alignment: HorizontalAlignment
+        alignment: HorizontalAlignment,
+        onValueChanged: @escaping (Double) -> Void
     ) -> some View {
         GeometryReader { geo in
             ZStack {
@@ -410,7 +343,7 @@ struct ContentView: View {
             .simultaneousGesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { gesture in
-                        guard !paused else { return }
+                        guard !model.isPaused else { return }
 
                         let x = min(1, max(0, gesture.location.x / max(geo.size.width, 1)))
                         let y = min(1, max(0, gesture.location.y / max(geo.size.height, 1)))
@@ -421,7 +354,11 @@ struct ContentView: View {
                 minimumDuration: 0,
                 maximumDistance: 10_000,
                 pressing: { isPressing in
-                    value.wrappedValue = (!paused && isPressing) ? 1 : 0
+                    let next: CGFloat = (!model.isPaused && isPressing) ? 1 : 0
+                    if value.wrappedValue != next {
+                        value.wrappedValue = next
+                        onValueChanged(Double(next))
+                    }
                 },
                 perform: {}
             )
@@ -459,10 +396,11 @@ struct ContentView: View {
             Color.black.opacity(0.88).ignoresSafeArea()
 
             VStack(spacing: 10) {
-                // Scrollable content: fields remain reachable on short screens.
                 ScrollView {
                     VStack(spacing: 12) {
-                        Image(systemName: "antenna.radiowaves.left.and.right")
+                        Image(systemName: model.transportMode == .usbMidi
+                            ? "cable.connector"
+                            : "antenna.radiowaves.left.and.right")
                             .font(.system(size: 27, weight: .light))
                             .foregroundStyle(gold)
 
@@ -471,39 +409,57 @@ struct ContentView: View {
                             .tracking(2)
                             .foregroundStyle(.white)
 
-                        Text("Connect your iPhone and Mac to the same Wi-Fi network.")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.white.opacity(0.6))
-                            .multilineTextAlignment(.center)
-
-                        TextField("Mac IP address", text: $model.serverHost)
-                            .font(.system(size: 13, weight: .medium))
-                            .keyboardType(.decimalPad)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .padding(11)
-                            .background(graphite, in: RoundedRectangle(cornerRadius: 9))
-
-                        SecureField("6-digit pairing code", text: $model.pairingCodeInput)
-                            .font(.system(size: 13, weight: .medium))
-                            .keyboardType(.numberPad)
-                            .textContentType(.oneTimeCode)
-                            .padding(11)
-                            .background(graphite, in: RoundedRectangle(cornerRadius: 9))
-
-                        Text(model.connectionMessage)
-                            .font(.system(size: 9, weight: .medium))
-                            .foregroundStyle(model.isConnecting ? gold : .white.opacity(0.65))
-                            .multilineTextAlignment(.center)
-                            .lineLimit(2)
-
-                        if model.hasSavedSession {
-                            Button("RESET SAVED PAIRING") {
-                                model.forgetPairedSession()
+                        Picker("Transport", selection: $model.transportMode) {
+                            ForEach(TransportMode.allCases) { mode in
+                                Text(mode.rawValue).tag(mode)
                             }
-                            .font(.system(size: 8, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.55))
-                            .buttonStyle(.plain)
+                        }
+                        .pickerStyle(.segmented)
+
+                        if model.transportMode == .wifiWebSocket {
+                            Text("Connect your iPhone and Mac to the same Wi-Fi network.")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.white.opacity(0.6))
+                                .multilineTextAlignment(.center)
+
+                            TextField("Mac IP address", text: $model.serverHost)
+                                .font(.system(size: 13, weight: .medium))
+                                .keyboardType(.decimalPad)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .padding(11)
+                                .background(graphite, in: RoundedRectangle(cornerRadius: 9))
+
+                            SecureField("6-digit pairing code", text: $model.pairingCodeInput)
+                                .font(.system(size: 13, weight: .medium))
+                                .keyboardType(.numberPad)
+                                .textContentType(.oneTimeCode)
+                                .padding(11)
+                                .background(graphite, in: RoundedRectangle(cornerRadius: 9))
+
+                            Text(model.connectionMessage)
+                                .font(.system(size: 9, weight: .medium))
+                                .foregroundStyle(model.isConnecting ? gold : .white.opacity(0.65))
+                                .multilineTextAlignment(.center)
+                                .lineLimit(2)
+
+                            if model.hasSavedSession {
+                                Button("RESET SAVED PAIRING") {
+                                    model.forgetPairedSession()
+                                }
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundStyle(.white.opacity(0.55))
+                                .buttonStyle(.plain)
+                            }
+                        } else {
+                            Text("Connect USB-C cable and enable iPhone in Mac Audio MIDI Setup (MIDI Studio).")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.white.opacity(0.6))
+                                .multilineTextAlignment(.center)
+
+                            Text(model.activeDestination?.name ?? "Waiting for online IDAM destination...")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(gold)
                         }
                     }
                     .frame(maxWidth: 330)
@@ -512,28 +468,42 @@ struct ContentView: View {
                 .scrollIndicators(.hidden)
                 .frame(maxHeight: .infinity)
 
-                // Pinned action: stays outside the scroll view.
-                Button {
-                    model.connectToServer()
-                } label: {
-                    HStack(spacing: 7) {
-                        if model.isConnecting {
-                            ProgressView()
-                                .tint(graphite)
-                                .scaleEffect(0.8)
-                        }
+                if model.transportMode == .wifiWebSocket {
+                    Button {
+                        model.connectToServer()
+                    } label: {
+                        HStack(spacing: 7) {
+                            if model.isConnecting {
+                                ProgressView()
+                                    .tint(graphite)
+                                    .scaleEffect(0.8)
+                            }
 
-                        Text(model.isConnecting ? "CONNECTING..." : "PAIR CONTROLLER")
+                            Text(model.isConnecting ? "CONNECTING..." : "PAIR CONTROLLER")
+                                .font(.system(size: 10, weight: .bold))
+                                .tracking(1.1)
+                        }
+                        .foregroundStyle(graphite)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(gold, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(model.isConnecting)
+                } else {
+                    Button {
+                        model.refreshEndpoints()
+                    } label: {
+                        Text("SCAN USB MIDI")
                             .font(.system(size: 10, weight: .bold))
                             .tracking(1.1)
+                            .foregroundStyle(graphite)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(gold, in: Capsule())
                     }
-                    .foregroundStyle(graphite)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(gold, in: Capsule())
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
-                .disabled(model.isConnecting)
             }
             .frame(maxWidth: 330)
             .frame(maxHeight: .infinity)
@@ -562,8 +532,7 @@ struct ContentView: View {
                     .foregroundStyle(.white)
 
                 Button {
-                    paused = false
-                    model.sendAction("pause")
+                    model.togglePause()
                 } label: {
                     Text("RESUME DRIVE")
                         .font(.system(size: 9, weight: .bold))

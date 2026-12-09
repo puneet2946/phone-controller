@@ -3,21 +3,53 @@ import Dispatch
 import Foundation
 import MidiReceiverCore
 
-private let channel: UInt8 = 0
-private let throttleCC: UInt8 = 20
-private let brakeCC: UInt8 = 21
+private enum BridgeCommand: Decodable {
+    case controls(steering: Double, throttle: Double, brake: Double)
+    case action(ControllerAction)
+    case releaseAll
 
-private let actionNotes: [String: UInt8] = [
-    "gearUp": 60,
-    "gearDown": 61,
-    "drs": 62,
-    "pause": 63
-]
+    private enum CodingKeys: String, CodingKey {
+        case type
+        case steering
+        case throttle
+        case brake
+        case action
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let type = try container.decode(String.self, forKey: .type)
+
+        switch type {
+        case "controls":
+            self = .controls(
+                steering: try container.decode(Double.self, forKey: .steering),
+                throttle: try container.decode(Double.self, forKey: .throttle),
+                brake: try container.decode(Double.self, forKey: .brake)
+            )
+        case "action":
+            self = .action(try container.decode(ControllerAction.self, forKey: .action))
+        case "releaseAll":
+            self = .releaseAll
+        default:
+            throw DecodingError.dataCorruptedError(
+                forKey: .type,
+                in: container,
+                debugDescription: "Unknown command type: \(type)"
+            )
+        }
+    }
+}
 
 private var midiClient = MIDIClientRef()
 private var virtualSource = MIDIEndpointRef()
-private var lastControlsAt: Date?
+private var lastControlsNs: UInt64?
 private var watchdogTask: Task<Void, Never>?
+private let jsonDecoder = JSONDecoder()
+
+private func monotonicNs() -> UInt64 {
+    DispatchTime.now().uptimeNanoseconds
+}
 
 @MainActor
 private func sendWord(_ word: UInt32) {
@@ -39,7 +71,6 @@ private func sendWord(_ word: UInt32) {
     }
 
     let status = MIDIReceivedEventList(virtualSource, &eventList)
-
     if status != noErr {
         fputs("MIDI output error: \(status)\n", stderr)
     }
@@ -47,14 +78,11 @@ private func sendWord(_ word: UInt32) {
 
 @MainActor
 private func sendControlChange(controller: UInt8, value: Double) {
-    let clamped = max(0.0, min(1.0, value))
-    let midiValue = UInt8((clamped * 127.0).rounded())
-
     sendWord(
         Midi1UmpCodec.encodeControlChangeWord(
-            channel: channel,
+            channel: ControllerMidiMapping.channel,
             controller: controller,
-            value: midiValue
+            value: ControllerMidiMapping.controlValue7Bit(value)
         )
     )
 }
@@ -63,58 +91,46 @@ private func sendControlChange(controller: UInt8, value: Double) {
 private func releaseAll() {
     sendWord(
         Midi1UmpCodec.encodePitchBendWord(
-            channel: channel,
+            channel: ControllerMidiMapping.channel,
             normalized: 0.0
         )
     )
-
-    sendControlChange(controller: throttleCC, value: 0.0)
-    sendControlChange(controller: brakeCC, value: 0.0)
+    sendControlChange(controller: ControllerMidiMapping.throttleCC, value: 0.0)
+    sendControlChange(controller: ControllerMidiMapping.brakeCC, value: 0.0)
 }
 
 @MainActor
-private func handleControls(_ command: [String: Any]) {
-    guard
-        let steering = command["steering"] as? Double,
-        let throttle = command["throttle"] as? Double,
-        let brake = command["brake"] as? Double,
-        steering.isFinite,
-        throttle.isFinite,
-        brake.isFinite,
-        (-1.0...1.0).contains(steering),
-        (0.0...1.0).contains(throttle),
-        (0.0...1.0).contains(brake)
+private func handleControls(steering: Double, throttle: Double, brake: Double) {
+    guard steering.isFinite,
+          throttle.isFinite,
+          brake.isFinite,
+          (-1.0...1.0).contains(steering),
+          (0.0...1.0).contains(throttle),
+          (0.0...1.0).contains(brake)
     else {
         fputs("Rejected invalid controls command\n", stderr)
         return
     }
 
-    lastControlsAt = Date()
+    lastControlsNs = monotonicNs()
 
     sendWord(
         Midi1UmpCodec.encodePitchBendWord(
-            channel: channel,
+            channel: ControllerMidiMapping.channel,
             normalized: steering
         )
     )
-
-    sendControlChange(controller: throttleCC, value: throttle)
-    sendControlChange(controller: brakeCC, value: brake)
+    sendControlChange(controller: ControllerMidiMapping.throttleCC, value: throttle)
+    sendControlChange(controller: ControllerMidiMapping.brakeCC, value: brake)
 }
 
 @MainActor
-private func handleAction(_ command: [String: Any]) {
-    guard
-        let action = command["action"] as? String,
-        let note = actionNotes[action]
-    else {
-        fputs("Rejected unknown MIDI action\n", stderr)
-        return
-    }
+private func handleAction(_ action: ControllerAction) {
+    let note = ControllerMidiMapping.note(for: action)
 
     sendWord(
         Midi1UmpCodec.encodeNoteOnWord(
-            channel: channel,
+            channel: ControllerMidiMapping.channel,
             note: note,
             velocity: 100
         )
@@ -122,10 +138,9 @@ private func handleAction(_ command: [String: Any]) {
 
     Task { @MainActor in
         try? await Task.sleep(for: .milliseconds(80))
-
         sendWord(
             Midi1UmpCodec.encodeNoteOnWord(
-                channel: channel,
+                channel: ControllerMidiMapping.channel,
                 note: note,
                 velocity: 0
             )
@@ -135,10 +150,11 @@ private func handleAction(_ command: [String: Any]) {
 
 @MainActor
 private func watchdogTick() {
-    guard let previousControlsAt = lastControlsAt else { return }
+    guard let previousControlsNs = lastControlsNs else { return }
 
-    if Date().timeIntervalSince(previousControlsAt) > 0.250 {
-        lastControlsAt = nil
+    let elapsedMs = Double(monotonicNs() - previousControlsNs) / 1_000_000.0
+    if elapsedMs > 250.0 {
+        lastControlsNs = nil
         releaseAll()
         print("{\"type\":\"failsafe\"}")
         fflush(stdout)
@@ -150,11 +166,7 @@ private func startWatchdog() {
     watchdogTask = Task { @MainActor in
         while !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(50))
-
-            if Task.isCancelled {
-                break
-            }
-
+            if Task.isCancelled { break }
             watchdogTick()
         }
     }
@@ -170,7 +182,6 @@ private func shutdown() {
         MIDIEndpointDispose(virtualSource)
         virtualSource = 0
     }
-
     if midiClient != 0 {
         MIDIClientDispose(midiClient)
         midiClient = 0
@@ -179,36 +190,21 @@ private func shutdown() {
 
 @MainActor
 private func processLine(_ line: String) {
-    guard let data = line.data(using: .utf8) else {
-        return
-    }
+    guard let data = line.data(using: .utf8) else { return }
 
     do {
-        guard
-            let command = try JSONSerialization.jsonObject(with: data)
-                as? [String: Any],
-            let type = command["type"] as? String
-        else {
-            fputs("Rejected invalid JSON command\n", stderr)
-            return
-        }
-
-        switch type {
-        case "controls":
-            handleControls(command)
-
-        case "action":
-            handleAction(command)
-
-        case "releaseAll":
-            lastControlsAt = nil
+        let command = try jsonDecoder.decode(BridgeCommand.self, from: data)
+        switch command {
+        case let .controls(steering, throttle, brake):
+            handleControls(steering: steering, throttle: throttle, brake: brake)
+        case let .action(action):
+            handleAction(action)
+        case .releaseAll:
+            lastControlsNs = nil
             releaseAll()
-
-        default:
-            fputs("Unknown command type: \(type)\n", stderr)
         }
     } catch {
-        fputs("Invalid JSON command: \(error)\n", stderr)
+        fputs("Rejected invalid JSON command: \(error)\n", stderr)
     }
 }
 
@@ -220,7 +216,6 @@ private func run() {
         nil,
         &midiClient
     )
-
     guard clientStatus == noErr else {
         fputs("Failed to create MIDI client: \(clientStatus)\n", stderr)
         exit(1)
@@ -232,7 +227,6 @@ private func run() {
         ._1_0,
         &virtualSource
     )
-
     guard sourceStatus == noErr else {
         fputs("Failed to create virtual MIDI source: \(sourceStatus)\n", stderr)
         MIDIClientDispose(midiClient)
@@ -240,7 +234,6 @@ private func run() {
     }
 
     startWatchdog()
-
     print("{\"type\":\"ready\",\"source\":\"PhoneController\"}")
     fflush(stdout)
 
@@ -257,6 +250,7 @@ private func run() {
         exit(0)
     }
 }
+
 Task { @MainActor in
     run()
 }

@@ -5,6 +5,7 @@
     "type": "module",
     "scripts": {
         "dev": "tsx watch src/index.ts",
+        "test": "vitest run",
         "typecheck": "tsc --noEmit"
     },
     "dependencies": {
