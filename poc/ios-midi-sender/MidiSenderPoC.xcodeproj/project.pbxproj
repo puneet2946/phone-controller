@@ -3,7 +3,7 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 60;
+	objectVersion = 70;
 	objects = {
 
 /* Begin PBXBuildFile section */
@@ -18,8 +18,28 @@
 		B73B23F930C4CEA700C0368B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B73B23F830C4CEA700C0368B /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		B7B093F130C9DA9600121155 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 440000010000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B7B093E330C9DA9400121155;
+			remoteInfo = PhoneControllerMac;
+		};
+		B7B093FB30C9DA9600121155 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 440000010000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B7B093E330C9DA9400121155;
+			remoteInfo = PhoneControllerMac;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
 		B73B23F830C4CEA700C0368B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B7B093E430C9DA9400121155 /* PhoneControllerMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PhoneControllerMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B7B093F030C9DA9600121155 /* PhoneControllerMacTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PhoneControllerMacTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B7B093FA30C9DA9600121155 /* PhoneControllerMacUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PhoneControllerMacUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB0000010000000000000001 /* MidiSenderPoCApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MidiSenderPoCApp.swift; sourceTree = "<group>"; };
 		BB0000020000000000000002 /* MidiSenderViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MidiSenderViewModel.swift; sourceTree = "<group>"; };
 		BB0000030000000000000003 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
@@ -30,7 +50,34 @@
 		BB0000080000000000000008 /* TiltSteeringManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TiltSteeringManager.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		B7B093E530C9DA9400121155 /* PhoneControllerMac */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = PhoneControllerMac; sourceTree = "<group>"; };
+		B7B093F330C9DA9600121155 /* PhoneControllerMacTests */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = PhoneControllerMacTests; sourceTree = "<group>"; };
+		B7B093FD30C9DA9600121155 /* PhoneControllerMacUITests */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = PhoneControllerMacUITests; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
+
 /* Begin PBXFrameworksBuildPhase section */
+		B7B093E130C9DA9400121155 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B7B093ED30C9DA9600121155 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B7B093F730C9DA9600121155 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		CC0000010000000000000001 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -46,6 +93,9 @@
 			isa = PBXGroup;
 			children = (
 				EE0000020000000000000002 /* MidiSenderPoC */,
+				B7B093E530C9DA9400121155 /* PhoneControllerMac */,
+				B7B093F330C9DA9600121155 /* PhoneControllerMacTests */,
+				B7B093FD30C9DA9600121155 /* PhoneControllerMacUITests */,
 				EE0000030000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -61,6 +111,17 @@
 				B73B23F830C4CEA700C0368B /* Assets.xcassets */,
 			);
 			path = MidiSenderPoC;
+			sourceTree = "<group>";
+		};
+		EE0000030000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				BB0000040000000000000004 /* MidiSenderPoC.app */,
+				B7B093E430C9DA9400121155 /* PhoneControllerMac.app */,
+				B7B093F030C9DA9600121155 /* PhoneControllerMacTests.xctest */,
+				B7B093FA30C9DA9600121155 /* PhoneControllerMacUITests.xctest */,
+			);
+			name = Products;
 			sourceTree = "<group>";
 		};
 		EE0000040000000000000004 /* Transport */ = {
@@ -81,17 +142,77 @@
 			path = Motion;
 			sourceTree = "<group>";
 		};
-		EE0000030000000000000003 /* Products */ = {
-			isa = PBXGroup;
-			children = (
-				BB0000040000000000000004 /* MidiSenderPoC.app */,
-			);
-			name = Products;
-			sourceTree = "<group>";
-		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		B7B093E330C9DA9400121155 /* PhoneControllerMac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B7B0940630C9DA9600121155 /* Build configuration list for PBXNativeTarget "PhoneControllerMac" */;
+			buildPhases = (
+				B7B093E030C9DA9400121155 /* Sources */,
+				B7B093E130C9DA9400121155 /* Frameworks */,
+				B7B093E230C9DA9400121155 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				B7B093E530C9DA9400121155 /* PhoneControllerMac */,
+			);
+			name = PhoneControllerMac;
+			packageProductDependencies = (
+			);
+			productName = PhoneControllerMac;
+			productReference = B7B093E430C9DA9400121155 /* PhoneControllerMac.app */;
+			productType = "com.apple.product-type.application";
+		};
+		B7B093EF30C9DA9600121155 /* PhoneControllerMacTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B7B0940730C9DA9600121155 /* Build configuration list for PBXNativeTarget "PhoneControllerMacTests" */;
+			buildPhases = (
+				B7B093EC30C9DA9600121155 /* Sources */,
+				B7B093ED30C9DA9600121155 /* Frameworks */,
+				B7B093EE30C9DA9600121155 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				B7B093F230C9DA9600121155 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				B7B093F330C9DA9600121155 /* PhoneControllerMacTests */,
+			);
+			name = PhoneControllerMacTests;
+			packageProductDependencies = (
+			);
+			productName = PhoneControllerMacTests;
+			productReference = B7B093F030C9DA9600121155 /* PhoneControllerMacTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		B7B093F930C9DA9600121155 /* PhoneControllerMacUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B7B0940830C9DA9600121155 /* Build configuration list for PBXNativeTarget "PhoneControllerMacUITests" */;
+			buildPhases = (
+				B7B093F630C9DA9600121155 /* Sources */,
+				B7B093F730C9DA9600121155 /* Frameworks */,
+				B7B093F830C9DA9600121155 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				B7B093FC30C9DA9600121155 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				B7B093FD30C9DA9600121155 /* PhoneControllerMacUITests */,
+			);
+			name = PhoneControllerMacUITests;
+			packageProductDependencies = (
+			);
+			productName = PhoneControllerMacUITests;
+			productReference = B7B093FA30C9DA9600121155 /* PhoneControllerMacUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 		FF0000010000000000000001 /* MidiSenderPoC */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 110000020000000000000002 /* Build configuration list for PBXNativeTarget "MidiSenderPoC" */;
@@ -119,9 +240,20 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
-				LastSwiftUpdateCheck = 1600;
+				LastSwiftUpdateCheck = 2720;
 				LastUpgradeCheck = 2720;
 				TargetAttributes = {
+					B7B093E330C9DA9400121155 = {
+						CreatedOnToolsVersion = 27.2;
+					};
+					B7B093EF30C9DA9600121155 = {
+						CreatedOnToolsVersion = 27.2;
+						TestTargetID = B7B093E330C9DA9400121155;
+					};
+					B7B093F930C9DA9600121155 = {
+						CreatedOnToolsVersion = 27.2;
+						TestTargetID = B7B093E330C9DA9400121155;
+					};
 					FF0000010000000000000001 = {
 						CreatedOnToolsVersion = 16.0;
 					};
@@ -144,6 +276,9 @@
 			projectRoot = "";
 			targets = (
 				FF0000010000000000000001 /* MidiSenderPoC */,
+				B7B093E330C9DA9400121155 /* PhoneControllerMac */,
+				B7B093EF30C9DA9600121155 /* PhoneControllerMacTests */,
+				B7B093F930C9DA9600121155 /* PhoneControllerMacUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -154,6 +289,27 @@
 			buildActionMask = 2147483647;
 			files = (
 				B73B23F930C4CEA700C0368B /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B7B093E230C9DA9400121155 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B7B093EE30C9DA9600121155 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B7B093F830C9DA9600121155 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -174,7 +330,41 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B7B093E030C9DA9400121155 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B7B093EC30C9DA9600121155 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B7B093F630C9DA9600121155 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		B7B093F230C9DA9600121155 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B7B093E330C9DA9400121155 /* PhoneControllerMac */;
+			targetProxy = B7B093F130C9DA9600121155 /* PBXContainerItemProxy */;
+		};
+		B7B093FC30C9DA9600121155 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B7B093E330C9DA9400121155 /* PhoneControllerMac */;
+			targetProxy = B7B093FB30C9DA9600121155 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		660000010000000000000001 /* Debug */ = {
@@ -355,6 +545,213 @@
 			};
 			name = Release;
 		};
+		B7B0940030C9DA9600121155 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SELECTED_FILES = readonly;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = PhoneController;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.phonecontroller.PhoneControllerMac;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				REGISTER_APP_GROUPS = YES;
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		B7B0940130C9DA9600121155 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SELECTED_FILES = readonly;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = PhoneController;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				PRODUCT_BUNDLE_IDENTIFIER = com.phonecontroller.PhoneControllerMac;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				REGISTER_APP_GROUPS = YES;
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		B7B0940230C9DA9600121155 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GENERATE_INFOPLIST_FILE = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.phonecontroller.PhoneControllerMacTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 6.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/PhoneControllerMac.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/PhoneControllerMac";
+			};
+			name = Debug;
+		};
+		B7B0940330C9DA9600121155 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GENERATE_INFOPLIST_FILE = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				PRODUCT_BUNDLE_IDENTIFIER = com.phonecontroller.PhoneControllerMacTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 6.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/PhoneControllerMac.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/PhoneControllerMac";
+			};
+			name = Release;
+		};
+		B7B0940430C9DA9600121155 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GENERATE_INFOPLIST_FILE = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.phonecontroller.PhoneControllerMacUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 6.0;
+				TEST_TARGET_NAME = PhoneControllerMac;
+			};
+			name = Debug;
+		};
+		B7B0940530C9DA9600121155 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GENERATE_INFOPLIST_FILE = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				PRODUCT_BUNDLE_IDENTIFIER = com.phonecontroller.PhoneControllerMacUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 6.0;
+				TEST_TARGET_NAME = PhoneControllerMac;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -372,6 +769,33 @@
 			buildConfigurations = (
 				660000030000000000000003 /* Debug */,
 				660000040000000000000004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B7B0940630C9DA9600121155 /* Build configuration list for PBXNativeTarget "PhoneControllerMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B7B0940030C9DA9600121155 /* Debug */,
+				B7B0940130C9DA9600121155 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B7B0940730C9DA9600121155 /* Build configuration list for PBXNativeTarget "PhoneControllerMacTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B7B0940230C9DA9600121155 /* Debug */,
+				B7B0940330C9DA9600121155 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B7B0940830C9DA9600121155 /* Build configuration list for PBXNativeTarget "PhoneControllerMacUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B7B0940430C9DA9600121155 /* Debug */,
+				B7B0940530C9DA9600121155 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
