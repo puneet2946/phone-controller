@@ -32,7 +32,7 @@
 
 Tilt the phone to steer. Press and hold to accelerate or brake. Trigger gears and driving actions from a purpose-built landscape interface. The iPhone streams controller state over your local network to a Mac application stack, where the inputs are translated into virtual MIDI messages and native keyboard events.
 
-The project brings together a native iOS experience, a TypeScript control server and lightweight Swift system bridges — with a focus on responsive input, predictable behaviour and safe release of controls when a connection is interrupted.
+The project brings together a native iOS experience, a TypeScript control server and lightweight Swift system bridges - with a focus on responsive input, predictable behaviour and safe release of controls when a connection is interrupted.
 
 > **Built around a simple idea:** use the motion sensors and touch surface already in your hand to create a more physical way to control racing games on a Mac.
 
@@ -64,7 +64,7 @@ flowchart TD
     G --> I["Keyboard-controlled games"]
 ```
 
-### 01 — iPhone controller
+### 01 - iPhone controller
 
 The native iOS app captures motion and touch input, presents the racing interface and maintains the controller session.
 
@@ -74,7 +74,7 @@ The native iOS app captures motion and touch input, presents the racing interfac
 - WebSocket connection, pairing and session resume.
 - Landscape-first controller interface.
 
-### 02 — Mac server
+### 02 - Mac server
 
 The Node.js + TypeScript server is the local coordination layer.
 
@@ -84,7 +84,7 @@ The Node.js + TypeScript server is the local coordination layer.
 - Sends validated input to the native output bridges.
 - Releases active controls when the client disconnects or control updates stop.
 
-### 03 — CoreMIDI output
+### 03 - CoreMIDI output
 
 The Swift MIDI bridge creates a virtual MIDI source named **`PhoneController`**. MIDI-compatible applications can select it as an input.
 
@@ -98,7 +98,7 @@ The Swift MIDI bridge creates a virtual MIDI source named **`PhoneController`**.
 | DRS | Note 62 pulse | 1 |
 | Pause | Note 63 pulse | 1 |
 
-### 04 — Keyboard output
+### 04 - Keyboard output
 
 A separate Swift bridge translates controller state into macOS keyboard events. This path is useful for games and applications that accept keyboard input rather than MIDI.
 
