@@ -13,7 +13,7 @@ struct DiagnosticsView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
             header
 
             Picker("Diagnostics View", selection: $selectedTab) {
@@ -27,6 +27,7 @@ struct DiagnosticsView: View {
             if selectedTab == .overview {
                 previewStateInspector
                 transportSpecCard
+                usbMuxDiagnosticsCard
                 eventLogSection
             } else {
                 engineProcessGrid
@@ -36,7 +37,7 @@ struct DiagnosticsView: View {
             footerActions
         }
         .padding(22)
-        .frame(width: 680, height: 560)
+        .frame(width: 700, height: 610)
         .background(MotorsportTheme.obsidian)
         .preferredColorScheme(.dark)
     }
@@ -48,7 +49,7 @@ struct DiagnosticsView: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(MotorsportTheme.textPrimary)
 
-                Text("Inspect connection states, managed runtime processes, stdout/stderr, and output readiness.")
+                Text("Inspect USB-C multiplexing, usbmuxd tunnel health, managed runtime processes, and output readiness.")
                     .font(.system(size: 12, weight: .regular))
                     .foregroundStyle(MotorsportTheme.textSecondary)
             }
@@ -114,6 +115,88 @@ struct DiagnosticsView: View {
         .carbonPanel(cornerRadius: 12)
     }
 
+    private var usbMuxDiagnosticsCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("USB-C MULTIPLEXER (USBMUXD)")
+                    .font(.system(size: 10, weight: .bold))
+                    .tracking(1.1)
+                    .foregroundStyle(MotorsportTheme.gold)
+
+                Spacer()
+
+                if model.manageProcesses {
+                    Button("Reconnect USB") {
+                        model.reconnectUSB()
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(MotorsportTheme.gold)
+                }
+            }
+
+            HStack(spacing: 14) {
+                specItem(
+                    title: "Daemon Socket",
+                    value: USBTransportConstants.usbmuxdSocketPath
+                )
+                Divider().frame(height: 28).overlay(MotorsportTheme.hairline)
+                specItem(
+                    title: "iPhone Target",
+                    value: "127.0.0.1:\(USBTransportConstants.iphoneListenerPort)"
+                )
+                Divider().frame(height: 28).overlay(MotorsportTheme.hairline)
+                specItem(
+                    title: "Local Server",
+                    value: model.lifecycleManager.websocketListenEndpoint ?? "ws://127.0.0.1:\(USBTransportConstants.localControllerServerPort)"
+                )
+                Divider().frame(height: 28).overlay(MotorsportTheme.hairline)
+                specItem(
+                    title: "Pairing Code",
+                    value: model.lifecycleManager.pairingCode ?? "Standby"
+                )
+            }
+
+            Divider().overlay(MotorsportTheme.hairline)
+
+            HStack(spacing: 14) {
+                specItem(
+                    title: "USB Devices",
+                    value: usbDeviceSummary
+                )
+                Divider().frame(height: 28).overlay(MotorsportTheme.hairline)
+                specItem(
+                    title: "Ignored Non-USB",
+                    value: "\(model.usbTransport.ignoredNonUSBDevices.count) (Network)"
+                )
+                Divider().frame(height: 28).overlay(MotorsportTheme.hairline)
+                specItem(
+                    title: "Wired RTT",
+                    value: model.usbTransport.lastLatencyMs.map { String(format: "%.1f ms", $0) } ?? "--"
+                )
+                Divider().frame(height: 28).overlay(MotorsportTheme.hairline)
+                specItem(
+                    title: "Relayed Frames",
+                    value: "\(model.usbTransport.totalPacketsRelayed) (\(model.usbTransport.packetRateHz) Hz)"
+                )
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .carbonPanel(cornerRadius: 12)
+    }
+
+    private var usbDeviceSummary: String {
+        if let active = model.usbTransport.activeDevice {
+            return "#\(active.deviceID) · \(active.linkSpeedDescription)"
+        }
+        if let first = model.usbTransport.discoveredUSBDevices.first {
+            return "#\(first.deviceID) · \(first.linkSpeedDescription)"
+        }
+        return "None detected"
+    }
+
     private func specItem(title: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title.uppercased())
@@ -122,8 +205,10 @@ struct DiagnosticsView: View {
                 .foregroundStyle(MotorsportTheme.textMuted)
 
             Text(value)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                 .foregroundStyle(MotorsportTheme.textPrimary)
+                .lineLimit(1)
+                .truncationMode(.middle)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

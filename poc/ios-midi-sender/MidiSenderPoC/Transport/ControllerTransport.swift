@@ -2,7 +2,7 @@ import Foundation
 import MidiReceiverCore
 
 enum TransportMode: String, CaseIterable, Identifiable, Sendable {
-    case wifiWebSocket = "Wi-Fi"
+    case usbC = "USB-C"
     case usbMidi = "USB MIDI"
 
     var id: String { rawValue }

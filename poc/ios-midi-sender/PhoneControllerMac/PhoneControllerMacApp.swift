@@ -4,8 +4,10 @@ import SwiftUI
 @MainActor
 final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
     weak var lifecycleManager: ProcessLifecycleManager?
+    weak var usbTransport: USBTransportCoordinator?
 
     func applicationWillTerminate(_ notification: Notification) {
+        usbTransport?.stopSynchronously()
         lifecycleManager?.terminateAllSynchronously()
     }
 }
@@ -24,9 +26,11 @@ struct PhoneControllerMacApp: App {
         let autoManage = !isPreviewEnv && !isUnitTestHost && !args.contains("--no-auto-start")
 
         let lifecycle = ProcessLifecycleManager()
+        let usbTransport = USBTransportCoordinator()
         let viewModel = CompanionViewModel(
             initialPreset: initialPreset,
             lifecycleManager: lifecycle,
+            usbTransport: usbTransport,
             manageProcesses: autoManage
         )
         _model = State(initialValue: viewModel)
@@ -37,6 +41,7 @@ struct PhoneControllerMacApp: App {
             ContentView(model: model)
                 .task {
                     appDelegate.lifecycleManager = model.lifecycleManager
+                    appDelegate.usbTransport = model.usbTransport
                     await model.startEnginesIfConfigured()
                 }
         }
@@ -49,6 +54,11 @@ struct PhoneControllerMacApp: App {
                     model.isDiagnosticsPresented = true
                 }
                 .keyboardShortcut("d", modifiers: .command)
+
+                Button("Reconnect USB-C Tunnel") {
+                    model.reconnectUSB()
+                }
+                .disabled(!model.manageProcesses)
 
                 Divider()
 

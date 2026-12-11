@@ -8,21 +8,24 @@ import UIKit
 @MainActor
 @Observable
 final class MidiSenderViewModel {
-    // Transport mode & connection state
-    var transportMode: TransportMode = .wifiWebSocket {
+    // Transport mode & wired USB-C connection state
+    var transportMode: TransportMode = .usbC {
         didSet {
             if transportMode == .usbMidi {
-                wsTransport.disconnect()
+                usbTransport.stopListening()
                 midiTransport.setStreamRate(.hz60)
             } else {
                 midiTransport.setStreamRate(.off)
+                usbTransport.startListening()
             }
         }
     }
 
     var pairingCodeInput = ""
+    var isLoopbackListening = false
+    var hasTunnelConnection = false
     var serverConnected = false
-    var connectionMessage = "Not connected"
+    var connectionMessage = "Starting USB-C listener on 127.0.0.1:47890..."
     var isConnecting = false
 
     // USB MIDI PoC diagnostics
@@ -52,15 +55,10 @@ final class MidiSenderViewModel {
     var logs: [String] = []
     var startupError: String?
 
-    private let wsTransport = WebSocketControllerTransport()
+    private let usbTransport = USBLoopbackTransport()
     private let midiTransport = MidiTransportService()
     private let tiltManager = TiltSteeringManager()
     private var rttSumMs: Double = 0
-
-    var serverHost: String {
-        get { wsTransport.serverHost }
-        set { wsTransport.serverHost = newValue }
-    }
 
     var avgRttMs: Double? {
         rttSamples > 0 ? rttSumMs / Double(rttSamples) : nil
@@ -72,7 +70,7 @@ final class MidiSenderViewModel {
 
     var isConnected: Bool {
         switch transportMode {
-        case .wifiWebSocket:
+        case .usbC:
             return serverConnected
         case .usbMidi:
             return activeDestination != nil
@@ -80,12 +78,14 @@ final class MidiSenderViewModel {
     }
 
     var hasSavedSession: Bool {
-        wsTransport.hasSavedSession
+        usbTransport.hasSavedSession
     }
 
     init() {
-        wireWebSocketCallbacks()
+        wireUSBTransportCallbacks()
         wireMidiCallbacks()
+
+        usbTransport.startListening()
 
         do {
             try midiTransport.start()
@@ -96,9 +96,11 @@ final class MidiSenderViewModel {
         }
     }
 
-    private func wireWebSocketCallbacks() {
-        wsTransport.onStatusChanged = { [weak self] connected, connecting, message in
+    private func wireUSBTransportCallbacks() {
+        usbTransport.onStatusChanged = { [weak self] listening, tunnelOpen, connected, connecting, message in
             guard let self else { return }
+            self.isLoopbackListening = listening
+            self.hasTunnelConnection = tunnelOpen
             self.serverConnected = connected
             self.isConnecting = connecting
             self.connectionMessage = message
@@ -106,7 +108,7 @@ final class MidiSenderViewModel {
                 self.pairingCodeInput = ""
             }
         }
-        wsTransport.onLog = { [weak self] text in
+        usbTransport.onLog = { [weak self] text in
             self?.appendLog(text)
         }
     }
@@ -148,25 +150,22 @@ final class MidiSenderViewModel {
     // MARK: - Connection Management
 
     func autoConnectIfPaired() {
-        guard transportMode == .wifiWebSocket,
-              wsTransport.hasSavedSession,
-              !serverConnected,
-              !isConnecting
-        else { return }
-        wsTransport.connect(pairingCode: pairingCodeInput)
+        guard transportMode == .usbC else { return }
+        usbTransport.startListening()
+        usbTransport.autoResumeIfPossible()
     }
 
     func connectToServer() {
-        transportMode = .wifiWebSocket
-        wsTransport.connect(pairingCode: pairingCodeInput)
+        transportMode = .usbC
+        usbTransport.connect(pairingCode: pairingCodeInput)
     }
 
     func disconnectFromServer() {
-        wsTransport.disconnect()
+        usbTransport.disconnect()
     }
 
     func forgetPairedSession() {
-        wsTransport.forgetSession()
+        usbTransport.forgetSession()
     }
 
     func selectDestination(_ id: MIDIEndpointRef) {
@@ -203,13 +202,13 @@ final class MidiSenderViewModel {
     func updateSteering(_ value: Double) {
         let clamped = min(1.0, max(-1.0, value))
         steering = clamped
-        pushCurrentControls()
+        pushCurrentControls(immediate: false)
     }
 
     func updatePressureControls(throttle newThrottle: Double, brake newBrake: Double) {
         throttle = min(1.0, max(0.0, newThrottle))
         brake = min(1.0, max(0.0, newBrake))
-        pushCurrentControls()
+        pushCurrentControls(immediate: true)
     }
 
     func togglePause() {
@@ -219,28 +218,32 @@ final class MidiSenderViewModel {
             steering = 0.0
             throttle = 0.0
             brake = 0.0
-            pushCurrentControls()
+            pushCurrentControls(immediate: true)
         }
     }
 
     func sendAction(_ action: ControllerAction) {
         switch transportMode {
-        case .wifiWebSocket:
-            wsTransport.sendAction(action)
+        case .usbC:
+            usbTransport.sendAction(action)
         case .usbMidi:
             midiTransport.sendAction(action)
         }
     }
 
-    private func pushCurrentControls() {
+    private func pushCurrentControls(immediate: Bool) {
         let snapshot = ControlsSnapshot(
             steering: steering,
             throttle: throttle,
             brake: brake
         )
         switch transportMode {
-        case .wifiWebSocket:
-            wsTransport.updateLatestControls(snapshot)
+        case .usbC:
+            if immediate {
+                usbTransport.sendControls(snapshot)
+            } else {
+                usbTransport.updateLatestControls(snapshot)
+            }
         case .usbMidi:
             midiTransport.updateControls(snapshot, sendImmediately: streamRate == .off)
         }
@@ -267,7 +270,7 @@ final class MidiSenderViewModel {
 
     func shutdown() {
         stopTiltSteering()
-        wsTransport.disconnect()
+        usbTransport.stopListening()
         midiTransport.stop()
         keepScreenAwake = false
         appendLog("Controller transport shut down")
@@ -277,16 +280,26 @@ final class MidiSenderViewModel {
         switch phase {
         case .active:
             appendLog("ScenePhase -> active")
+            if transportMode == .usbC {
+                usbTransport.startListening()
+                usbTransport.autoResumeIfPossible()
+            }
             midiTransport.refreshEndpoints(reason: "sceneActive")
+
         case .inactive:
             appendLog("ScenePhase -> inactive")
+
         case .background:
             appendLog("ScenePhase -> background")
-            wsTransport.disconnect()
+            steering = 0.0
+            throttle = 0.0
+            brake = 0.0
+            usbTransport.stopListening()
             if streamRate != .off {
                 setStreamRate(.off)
                 appendLog("Background safety: continuous MIDI stream stopped")
             }
+
         @unknown default:
             appendLog("ScenePhase -> unknown")
         }

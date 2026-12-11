@@ -165,15 +165,13 @@ struct ContentView: View {
 
             HStack(spacing: 5) {
                 Circle()
-                    .fill(model.isConnected ? green : Color.orange)
+                    .fill(model.isConnected ? green : (model.hasTunnelConnection ? gold : Color.orange))
                     .frame(width: 5, height: 5)
 
-                Text(model.isConnected
-                    ? (model.transportMode == .usbMidi ? "USB MIDI" : "CONNECTED")
-                    : "LOCAL MODE")
+                Text(topStatusText)
                     .font(.system(size: 7, weight: .bold))
                     .tracking(1)
-                    .foregroundStyle(model.isConnected ? green : .orange)
+                    .foregroundStyle(model.isConnected ? green : (model.hasTunnelConnection ? gold : .orange))
             }
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
@@ -197,6 +195,13 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
         }
+    }
+
+    private var topStatusText: String {
+        if model.isConnected {
+            return model.transportMode == .usbMidi ? "USB MIDI" : "USB-C LINKED"
+        }
+        return model.hasTunnelConnection ? "USB-C TUNNEL" : "USB-C STANDBY"
     }
 
     private var centerControls: some View {
@@ -398,13 +403,11 @@ struct ContentView: View {
             VStack(spacing: 10) {
                 ScrollView {
                     VStack(spacing: 12) {
-                        Image(systemName: model.transportMode == .usbMidi
-                            ? "cable.connector"
-                            : "antenna.radiowaves.left.and.right")
+                        Image(systemName: "cable.connector")
                             .font(.system(size: 27, weight: .light))
                             .foregroundStyle(gold)
 
-                        Text("CONNECT TO MAC")
+                        Text("USB-C DIRECT LINK")
                             .font(.system(size: 14, weight: .bold))
                             .tracking(2)
                             .foregroundStyle(.white)
@@ -416,30 +419,40 @@ struct ContentView: View {
                         }
                         .pickerStyle(.segmented)
 
-                        if model.transportMode == .wifiWebSocket {
-                            Text("Connect your iPhone and Mac to the same Wi-Fi network.")
+                        if model.transportMode == .usbC {
+                            Text("Plug your USB-C cable into your Mac and open PhoneControllerMac. Wi-Fi fallback is disabled.")
                                 .font(.system(size: 10))
-                                .foregroundStyle(.white.opacity(0.6))
+                                .foregroundStyle(.white.opacity(0.62))
                                 .multilineTextAlignment(.center)
 
-                            TextField("Mac IP address", text: $model.serverHost)
-                                .font(.system(size: 13, weight: .medium))
-                                .keyboardType(.decimalPad)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                .padding(11)
-                                .background(graphite, in: RoundedRectangle(cornerRadius: 9))
+                            HStack(spacing: 6) {
+                                Circle()
+                                    .fill(model.hasTunnelConnection ? green : (model.isLoopbackListening ? gold : Color.orange))
+                                    .frame(width: 6, height: 6)
 
-                            SecureField("6-digit pairing code", text: $model.pairingCodeInput)
-                                .font(.system(size: 13, weight: .medium))
+                                Text(model.hasTunnelConnection
+                                    ? "MAC USB-C TUNNEL READY"
+                                    : (model.isLoopbackListening
+                                        ? "LISTENING 127.0.0.1:47890"
+                                        : "LOOPBACK STARTING"))
+                                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(model.hasTunnelConnection ? green : gold)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(graphite, in: Capsule())
+
+                            TextField("6-digit pairing code", text: $model.pairingCodeInput)
+                                .font(.system(size: 15, weight: .semibold, design: .monospaced))
+                                .multilineTextAlignment(.center)
                                 .keyboardType(.numberPad)
                                 .textContentType(.oneTimeCode)
                                 .padding(11)
                                 .background(graphite, in: RoundedRectangle(cornerRadius: 9))
 
                             Text(model.connectionMessage)
-                                .font(.system(size: 9, weight: .medium))
-                                .foregroundStyle(model.isConnecting ? gold : .white.opacity(0.65))
+                                .font(.system(size: 9.5, weight: .medium))
+                                .foregroundStyle(model.isConnecting ? gold : .white.opacity(0.72))
                                 .multilineTextAlignment(.center)
                                 .lineLimit(2)
 
@@ -468,7 +481,7 @@ struct ContentView: View {
                 .scrollIndicators(.hidden)
                 .frame(maxHeight: .infinity)
 
-                if model.transportMode == .wifiWebSocket {
+                if model.transportMode == .usbC {
                     Button {
                         model.connectToServer()
                     } label: {
@@ -479,7 +492,7 @@ struct ContentView: View {
                                     .scaleEffect(0.8)
                             }
 
-                            Text(model.isConnecting ? "CONNECTING..." : "PAIR CONTROLLER")
+                            Text(model.isConnecting ? "PAIRING..." : "PAIR CONTROLLER")
                                 .font(.system(size: 10, weight: .bold))
                                 .tracking(1.1)
                         }

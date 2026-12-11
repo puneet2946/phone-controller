@@ -4,6 +4,7 @@ import { PhoneClient } from "./client";
 import { KeyboardBridge, ControlProcessor } from "./input";
 import { MidiBridge } from "./midi";
 
+const HOST = "127.0.0.1";
 const PORT = 8080;
 const HEARTBEAT_INTERVAL_MS = 5_000;
 
@@ -13,6 +14,7 @@ const midi = new MidiBridge();
 const controls = new ControlProcessor([keyboard, midi]);
 
 const wss = new WebSocketServer({
+  host: HOST,
   port: PORT,
   maxPayload: 16 * 1024,
   perMessageDeflate: false,
@@ -102,5 +104,5 @@ function shutdown(): void {
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
 
-console.log(`Server listening on ws://0.0.0.0:${PORT}`);
+console.log(`Server listening on ws://${HOST}:${PORT}`);
 console.log(`Pairing code: ${pairing.getPairingCode()}`);

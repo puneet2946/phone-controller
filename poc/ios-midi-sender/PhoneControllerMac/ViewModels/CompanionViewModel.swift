@@ -3,14 +3,13 @@ import Foundation
 import Observation
 
 /// Observable state container for PhoneControllerMac.
-/// Coordinates connection state presentation (Phase 2) with internal engine lifecycle management (Phase 3).
-/// Note: USB-C `usbmuxd` device transport belongs to Phase 4.
+/// Coordinates connection state presentation (Phase 2), internal engine lifecycle management (Phase 3),
+/// and native `usbmuxd` USB-C transport orchestration (Phase 4).
 @MainActor
 @Observable
 final class CompanionViewModel {
     private static let maxDiagnosticEntries = 100
 
-    var connectionState: ConnectionState
     var settings: CompanionSettings
     var diagnostics: [DiagnosticEntry]
 
@@ -18,10 +17,13 @@ final class CompanionViewModel {
     var activePreset: PreviewConnectionPreset
 
     let lifecycleManager: ProcessLifecycleManager
+    let usbTransport: USBTransportCoordinator
     let manageProcesses: Bool
     let transportPolicy: TransportPolicy = .usbCOnly
     let midiEndpointName: String = "PhoneController"
 
+    private var previewConnectionState: ConnectionState = .disconnected
+    private var isPreviewOverride: Bool = false
     private var previewEngineStatus: EngineStatus = .standby
     private var previewMidiState: OutputBridgeState = .ready
     private var previewKeyboardState: OutputBridgeState = .ready
@@ -29,16 +31,21 @@ final class CompanionViewModel {
     init(
         initialPreset: PreviewConnectionPreset = .disconnected,
         lifecycleManager: ProcessLifecycleManager? = nil,
+        usbTransport: USBTransportCoordinator? = nil,
         manageProcesses: Bool = false
     ) {
         self.settings = CompanionSettings()
-        self.connectionState = .disconnected
         self.diagnostics = []
         self.activePreset = initialPreset
         self.manageProcesses = manageProcesses
         self.lifecycleManager = lifecycleManager ?? ProcessLifecycleManager()
+        self.usbTransport = usbTransport ?? USBTransportCoordinator()
 
         self.lifecycleManager.onDiagnosticEvent = { [weak self] severity, subsystem, message in
+            self?.log(severity: severity, subsystem: subsystem, message: message)
+        }
+
+        self.usbTransport.onDiagnosticEvent = { [weak self] severity, subsystem, message in
             self?.log(severity: severity, subsystem: subsystem, message: message)
         }
 
@@ -58,7 +65,52 @@ final class CompanionViewModel {
         }
     }
 
-    // MARK: - Live Subsystem State
+    // MARK: - Live Subsystem & USB Connection State
+
+    var connectionState: ConnectionState {
+        guard manageProcesses, !isPreviewOverride else {
+            return previewConnectionState
+        }
+
+        switch usbTransport.phase {
+        case .stopped, .listening:
+            return .disconnected
+
+        case .discovering(let device):
+            return .connecting(deviceName: device.displayName, stage: .usbDiscovery)
+
+        case .connectingTunnel(let device):
+            return .connecting(deviceName: device.displayName, stage: .socketTunnel)
+
+        case .awaitingControllerAuth(let device):
+            return .connecting(deviceName: device.displayName, stage: .engineSync)
+
+        case .connected(let device):
+            return .connected(
+                ConnectedDeviceTelemetry(
+                    deviceName: device.displayName,
+                    systemVersion: "USB ID #\(device.deviceID)",
+                    connectionMedium: device.linkSpeedDescription,
+                    latencyMilliseconds: usbTransport.lastLatencyMs ?? 0.5,
+                    packetRateHz: usbTransport.packetRateHz,
+                    sessionDurationText: Self.formatDuration(usbTransport.sessionDurationSeconds)
+                )
+            )
+
+        case .trustRequired(let device):
+            return .error(
+                ConnectionError(
+                    code: "E-USB-TRUST",
+                    title: "Trust This Computer on iPhone",
+                    message: "\(device.displayName) is plugged in over USB-C but has not been trusted yet.",
+                    remediation: "Unlock your iPhone, tap \"Trust\" on \"Trust This Computer?\", enter your passcode, and click Retry USB."
+                )
+            )
+
+        case .error(let error):
+            return .error(error)
+        }
+    }
 
     var engineStatus: EngineStatus {
         guard manageProcesses else {
@@ -199,11 +251,14 @@ final class CompanionViewModel {
         }
     }
 
-    // MARK: - Process Lifecycle Controls
+    // MARK: - Process Lifecycle & USB Controls
 
     func startEnginesIfConfigured() async {
-        guard manageProcesses, settings.autoArmEngineOnConnect else { return }
-        await lifecycleManager.startAll()
+        guard manageProcesses else { return }
+        if settings.autoArmEngineOnConnect {
+            await lifecycleManager.startAll()
+        }
+        usbTransport.start()
     }
 
     func toggleEngines() async {
@@ -220,17 +275,27 @@ final class CompanionViewModel {
         await lifecycleManager.restartAll()
     }
 
+    func reconnectUSB() {
+        isPreviewOverride = false
+        usbTransport.reconnect()
+    }
+
     // MARK: - Preview / State Inspection
 
     /// Transitions the Phase 2 UI shell across all four required connection states for inspection.
     func applyPreviewPreset(_ preset: PreviewConnectionPreset) {
         activePreset = preset
+        isPreviewOverride = manageProcesses
+
         switch preset {
         case .disconnected:
-            connectionState = .disconnected
+            previewConnectionState = .disconnected
             previewEngineStatus = .standby
             previewMidiState = settings.midiOutputEnabled ? .ready : .disabled
             previewKeyboardState = settings.keyboardOutputEnabled ? .ready : .disabled
+            if manageProcesses {
+                isPreviewOverride = false
+            }
             log(
                 severity: .info,
                 subsystem: "Connection",
@@ -238,7 +303,7 @@ final class CompanionViewModel {
             )
 
         case .connecting:
-            connectionState = .connecting(
+            previewConnectionState = .connecting(
                 deviceName: "iPhone 15 Pro",
                 stage: .socketTunnel
             )
@@ -260,7 +325,7 @@ final class CompanionViewModel {
                 packetRateHz: 120,
                 sessionDurationText: "04:18"
             )
-            connectionState = .connected(telemetry)
+            previewConnectionState = .connected(telemetry)
             previewEngineStatus = .running(activeSessionLabel: "120 Hz telemetry pipeline")
             previewMidiState = settings.midiOutputEnabled ? .streaming : .disabled
             previewKeyboardState = settings.keyboardOutputEnabled ? .streaming : .disabled
@@ -277,7 +342,7 @@ final class CompanionViewModel {
                 message: "Unable to open the wired controller channel on this iPhone.",
                 remediation: "Reconnect the USB-C cable directly to your Mac and confirm \"Trust This Computer\" on iPhone."
             )
-            connectionState = .error(err)
+            previewConnectionState = .error(err)
             previewEngineStatus = .fault("Session halted (E-USB-02)")
             previewMidiState = settings.midiOutputEnabled ? .ready : .disabled
             previewKeyboardState = .permissionRequired("Review Accessibility & cable status")
@@ -326,6 +391,16 @@ final class CompanionViewModel {
     }
 
     func performPrimaryAction() {
+        if manageProcesses && !isPreviewOverride {
+            switch connectionState {
+            case .disconnected, .error:
+                usbTransport.reconnect()
+            case .connecting, .connected:
+                usbTransport.disconnectActiveController()
+            }
+            return
+        }
+
         switch connectionState {
         case .disconnected:
             applyPreviewPreset(.connecting)
@@ -345,10 +420,29 @@ final class CompanionViewModel {
 
     func formattedDiagnosticReport() -> String {
         let formatter = ISO8601DateFormatter()
+        let usbSummary: String
+        if usbTransport.discoveredUSBDevices.isEmpty {
+            usbSummary = "None detected"
+        } else {
+            usbSummary = usbTransport.discoveredUSBDevices
+                .map { "#\($0.deviceID) \($0.displayName) (\($0.linkSpeedDescription))" }
+                .joined(separator: ", ")
+        }
+        let rttSummary = usbTransport.lastLatencyMs.map { String(format: "%.2f ms", $0) } ?? "N/A"
+
         var lines: [String] = [
             "PhoneControllerMac Diagnostics Report",
             "Status: \(connectionState.statusLabel)",
             "Transport Policy: \(transportPolicy.rawValue) (\(transportPolicy.subtitle))",
+            "usbmuxd Socket: \(USBTransportConstants.usbmuxdSocketPath)",
+            "iPhone Listener Endpoint: 127.0.0.1:\(USBTransportConstants.iphoneListenerPort)",
+            "Local Controller Server: \(lifecycleManager.websocketListenEndpoint ?? "ws://127.0.0.1:\(USBTransportConstants.localControllerServerPort)")",
+            "USB Transport Status: \(usbTransport.lastStatusNote)",
+            "Discovered USB Devices: \(usbSummary)",
+            "Ignored Non-USB Devices: \(usbTransport.ignoredNonUSBDevices.count)",
+            "USB Relayed Packets: \(usbTransport.totalPacketsRelayed) (\(usbTransport.packetRateHz) Hz)",
+            "USB Wired RTT: \(rttSummary)",
+            "Pairing Code: \(lifecycleManager.pairingCode ?? "Unavailable")",
             "Engine: \(engineStatus.title) — \(engineStatus.detail)",
             "Swift MIDI Receiver: \(lifecycleManager.midiReceiverState.label)",
             "Controller Server: \(lifecycleManager.controllerServerState.label)",
@@ -385,5 +479,15 @@ final class CompanionViewModel {
         if diagnostics.count > Self.maxDiagnosticEntries {
             diagnostics.removeLast(diagnostics.count - Self.maxDiagnosticEntries)
         }
+    }
+
+    private static func formatDuration(_ totalSeconds: Int) -> String {
+        let hours = totalSeconds / 3600
+        let minutes = (totalSeconds % 3600) / 60
+        let seconds = totalSeconds % 60
+        if hours > 0 {
+            return String(format: "%02d:%02d:%02d", hours, minutes, seconds)
+        }
+        return String(format: "%02d:%02d", minutes, seconds)
     }
 }

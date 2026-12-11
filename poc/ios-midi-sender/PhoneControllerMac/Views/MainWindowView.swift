@@ -277,6 +277,9 @@ struct MainWindowView: View {
     private var heroSubheadline: String {
         switch model.connectionState {
         case .disconnected:
+            if model.manageProcesses {
+                return model.usbTransport.lastStatusNote
+            }
             return "Attach your iPhone directly with a USB-C cable and launch PhoneController on iOS. Wireless fallback is disabled."
         case .connecting(_, let stage):
             return "Establishing a deterministic wired tunnel (\(stage.label))."
@@ -291,11 +294,19 @@ struct MainWindowView: View {
     private var heroPrimaryControls: some View {
         switch model.connectionState {
         case .disconnected:
-            Button("Simulate Link") {
-                model.performPrimaryAction()
+            if model.manageProcesses {
+                Button(model.usbTransport.discoveredUSBDevices.isEmpty ? "Retry USB" : "Connect USB-C") {
+                    model.performPrimaryAction()
+                }
+                .buttonStyle(MotorsportActionButtonStyle(prominent: true))
+                .help("Scan / reconnect USB-C tunnel via usbmuxd")
+            } else {
+                Button("Simulate Link") {
+                    model.performPrimaryAction()
+                }
+                .buttonStyle(MotorsportActionButtonStyle(prominent: true))
+                .help("Preview connecting state")
             }
-            .buttonStyle(MotorsportActionButtonStyle(prominent: true))
-            .help("Preview connecting state")
 
         case .connecting:
             Button("Cancel") {
@@ -316,7 +327,7 @@ struct MainWindowView: View {
                 }
                 .buttonStyle(MotorsportActionButtonStyle(prominent: false))
 
-                Button("Retry Link") {
+                Button(model.manageProcesses ? "Retry USB" : "Retry Link") {
                     model.performPrimaryAction()
                 }
                 .buttonStyle(MotorsportActionButtonStyle(prominent: true))
@@ -331,36 +342,72 @@ struct MainWindowView: View {
             HStack(spacing: 12) {
                 readinessChip(step: "01", title: "Direct USB-C Cable", detail: "No Wi-Fi or hub hops")
                 readinessChip(step: "02", title: "Trust This Mac", detail: "Confirm iPhone prompt")
-                readinessChip(step: "03", title: "Launch Controller", detail: "Open iOS companion")
+                if model.manageProcesses, let pairingCode = model.lifecycleManager.pairingCode {
+                    readinessChip(step: "PAIR", title: pairingCode, detail: "Enter on iPhone", highlightTitle: true)
+                } else {
+                    readinessChip(step: "03", title: "Launch Controller", detail: "Open iOS companion")
+                }
             }
 
         case .connecting(_, let activeStage):
-            HStack(spacing: 10) {
-                ForEach(HandshakeStage.allCases, id: \.self) { stage in
-                    let isDone = stage.rawValue < activeStage.rawValue
-                    let isCurrent = stage == activeStage
-                    HStack(spacing: 8) {
-                        Image(systemName: isDone ? "checkmark.circle.fill" : (isCurrent ? "dot.radiowaves.left.and.right" : "circle"))
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(isDone ? MotorsportTheme.emerald : (isCurrent ? MotorsportTheme.gold : MotorsportTheme.textMuted))
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    ForEach(HandshakeStage.allCases, id: \.self) { stage in
+                        let isDone = stage.rawValue < activeStage.rawValue
+                        let isCurrent = stage == activeStage
+                        HStack(spacing: 8) {
+                            Image(systemName: isDone ? "checkmark.circle.fill" : (isCurrent ? "dot.radiowaves.left.and.right" : "circle"))
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(isDone ? MotorsportTheme.emerald : (isCurrent ? MotorsportTheme.gold : MotorsportTheme.textMuted))
 
-                        Text(stage.label)
-                            .font(.system(size: 12, weight: isCurrent ? .semibold : .medium))
-                            .foregroundStyle(isCurrent || isDone ? MotorsportTheme.textPrimary : MotorsportTheme.textMuted)
+                            Text(stage.label)
+                                .font(.system(size: 12, weight: isCurrent ? .semibold : .medium))
+                                .foregroundStyle(isCurrent || isDone ? MotorsportTheme.textPrimary : MotorsportTheme.textMuted)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(MotorsportTheme.chassis)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(
+                                    isCurrent ? MotorsportTheme.goldHairline : MotorsportTheme.hairline,
+                                    lineWidth: 1
+                                )
+                        )
+                    }
+                }
+
+                if model.manageProcesses, let pairingCode = model.lifecycleManager.pairingCode {
+                    HStack(spacing: 10) {
+                        Text("PAIRING CODE")
+                            .font(.system(size: 10, weight: .bold))
+                            .tracking(1.1)
+                            .foregroundStyle(MotorsportTheme.gold)
+
+                        Text(pairingCode)
+                            .font(.system(size: 15, weight: .bold, design: .monospaced))
+                            .tracking(2.0)
+                            .foregroundStyle(MotorsportTheme.textPrimary)
+
+                        Text("Enter this 6-digit code in the iPhone app to authorize the wired controller.")
+                            .font(.system(size: 11.5, weight: .regular))
+                            .foregroundStyle(MotorsportTheme.textSecondary)
+
+                        Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 7)
                     .background(
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(MotorsportTheme.chassis)
+                            .fill(MotorsportTheme.gold.opacity(0.08))
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(
-                                isCurrent ? MotorsportTheme.goldHairline : MotorsportTheme.hairline,
-                                lineWidth: 1
-                            )
+                            .strokeBorder(MotorsportTheme.goldHairline, lineWidth: 1)
                     )
                 }
             }
@@ -425,7 +472,12 @@ struct MainWindowView: View {
         }
     }
 
-    private func readinessChip(step: String, title: String, detail: String) -> some View {
+    private func readinessChip(
+        step: String,
+        title: String,
+        detail: String,
+        highlightTitle: Bool = false
+    ) -> some View {
         HStack(spacing: 10) {
             Text(step)
                 .font(.system(size: 10.5, weight: .bold, design: .monospaced))
@@ -439,8 +491,12 @@ struct MainWindowView: View {
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(MotorsportTheme.textPrimary)
+                    .font(.system(
+                        size: highlightTitle ? 13 : 12,
+                        weight: highlightTitle ? .bold : .semibold,
+                        design: highlightTitle ? .monospaced : .default
+                    ))
+                    .foregroundStyle(highlightTitle ? MotorsportTheme.gold : MotorsportTheme.textPrimary)
 
                 Text(detail)
                     .font(.system(size: 11, weight: .regular))
@@ -456,7 +512,7 @@ struct MainWindowView: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(MotorsportTheme.hairline, lineWidth: 1)
+                .strokeBorder(highlightTitle ? MotorsportTheme.goldHairline : MotorsportTheme.hairline, lineWidth: 1)
         )
     }
 
