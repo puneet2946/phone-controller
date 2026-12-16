@@ -8,7 +8,7 @@ final class PhoneControllerMacUITests: XCTestCase {
     @MainActor
     func testMainWindowDisplaysCoreStatusElementsAndCapturesStates() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["--no-auto-start"]
+        app.launchArguments = ["--no-auto-start", "--show-main-window"]
         app.launch()
 
         let window = app.windows["PhoneController"]
@@ -51,6 +51,7 @@ final class PhoneControllerMacUITests: XCTestCase {
         }
     }
 
+    @MainActor
     private func selectPreviewState(_ stateName: String, in app: XCUIApplication) {
         let menuBar = app.menuBars
         menuBar.menuBarItems["Companion"].click()
@@ -62,7 +63,11 @@ final class PhoneControllerMacUITests: XCTestCase {
         targetItem.click()
     }
 
+    @MainActor
     private func attachScreenshot(of element: XCUIElement, named name: String) {
+        guard ProcessInfo.processInfo.environment["CAPTURE_UI_SCREENSHOTS"] == "1" else {
+            return
+        }
         let attachment = XCTAttachment(screenshot: element.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways

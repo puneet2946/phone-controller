@@ -1,163 +1,133 @@
+import AppKit
 import SwiftUI
+
+enum SidebarSection: String, CaseIterable, Identifiable {
+    case controller = "Controller"
+    case subsystems = "Subsystems"
+    case inspector = "Inspector"
+
+    var id: String { rawValue }
+}
 
 struct MainWindowView: View {
     @Bindable var model: CompanionViewModel
+    @State private var selectedSection: SidebarSection? = .controller
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @State private var isSubsystemsStripHovered = false
+    @State private var showErrorDetails = false
 
     var body: some View {
-        ZStack {
-            backgroundBackdrop
-
-            VStack(spacing: 18) {
-                headerBar
-                heroConnectionCard
-                subsystemGrid
-                Spacer(minLength: 0)
-                footerBar
-            }
-            .padding(.horizontal, 26)
-            .padding(.top, 38)
-            .padding(.bottom, 20)
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            sidebar
+                .navigationSplitViewColumnWidth(min: 190, ideal: 206, max: 240)
+        } detail: {
+            detailCanvas
         }
-        .frame(minWidth: 800, minHeight: 540)
-        .preferredColorScheme(.dark)
+        .frame(minWidth: 840, minHeight: 560)
+        .navigationTitle("PhoneController")
+        .background(WindowAccessibilityBridge(title: "PhoneController"))
         .sheet(isPresented: $model.isDiagnosticsPresented) {
             DiagnosticsView(model: model)
         }
     }
 
-    // MARK: - Backdrop
+    // MARK: - Vibrancy Sidebar
 
-    private var backgroundBackdrop: some View {
-        ZStack {
-            MotorsportTheme.obsidian.ignoresSafeArea()
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            sidebarHeader
+                .padding(.horizontal, 14)
+                .padding(.top, 8)
+                .padding(.bottom, 12)
 
-            RadialGradient(
-                colors: [
-                    heroGlowColor.opacity(0.14),
-                    heroGlowColor.opacity(0.04),
-                    .clear
-                ],
-                center: UnitPoint(x: 0.5, y: 0.28),
-                startRadius: 20,
-                endRadius: 460
-            )
-            .ignoresSafeArea()
-            .animation(.easeInOut(duration: 0.35), value: model.connectionState)
-        }
-    }
+            List(selection: $selectedSection) {
+                Section("Workspace") {
+                    Label("Controller", systemImage: "iphone.gen3")
+                        .tag(SidebarSection.controller)
 
-    private var heroGlowColor: Color {
-        switch model.connectionState {
-        case .disconnected:
-            return MotorsportTheme.gold
-        case .connecting:
-            return MotorsportTheme.gold
-        case .connected:
-            return MotorsportTheme.emerald
-        case .error:
-            return MotorsportTheme.crimson
-        }
-    }
+                    Label("Subsystems", systemImage: "square.stack.3d.up")
+                        .tag(SidebarSection.subsystems)
+                }
 
-    // MARK: - Header Identity & Navigation
-
-    private var headerBar: some View {
-        HStack(spacing: 14) {
-            HStack(spacing: 12) {
-                Image("BrandEmblem")
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-                    .frame(width: 36, height: 36)
-                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .strokeBorder(MotorsportTheme.goldHairline, lineWidth: 1)
-                    )
-                    .shadow(color: MotorsportTheme.gold.opacity(0.18), radius: 8, x: 0, y: 2)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("PhoneController")
-                        .font(.system(size: 16, weight: .semibold))
-                        .tracking(0.2)
-                        .foregroundStyle(MotorsportTheme.textPrimary)
-
-                    Text("MACOS COMPANION")
-                        .font(.system(size: 9.5, weight: .bold))
-                        .tracking(1.6)
-                        .foregroundStyle(MotorsportTheme.gold)
+                Section("System") {
+                    Label("Inspector", systemImage: "waveform.path.ecg")
+                        .tag(SidebarSection.inspector)
                 }
             }
+            .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
+            .tint(CompanionTheme.mutedBlue)
 
-            Spacer()
+            sidebarFooter
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+        }
+    }
 
-            HStack(spacing: 10) {
-                USBOnlyBadge()
-
-                StatusPill(
-                    text: model.connectionState.badgeText,
-                    color: model.connectionState.accentColor,
-                    isPulsing: isConnecting
+    private var sidebarHeader: some View {
+        HStack(spacing: 10) {
+            Image("BrandEmblem")
+                .resizable()
+                .interpolation(.high)
+                .scaledToFill()
+                .frame(width: 28, height: 28)
+                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(CompanionTheme.hairlineStrong, lineWidth: 1)
                 )
 
-                headerUtilityButton(
-                    systemImage: "waveform.path.ecg",
-                    label: "Diagnostics"
-                ) {
+            Text("PhoneController")
+                .font(.system(size: 13.5, weight: .semibold))
+                .tracking(-0.3)
+                .foregroundStyle(CompanionTheme.textPrimary)
+        }
+    }
+
+    private var sidebarFooter: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Divider()
+                .overlay(CompanionTheme.hairline)
+
+            USBOnlyBadge()
+        }
+    }
+
+    // MARK: - Detail Canvas
+
+    private var detailCanvas: some View {
+        ZStack {
+            CompanionTheme.canvas
+                .ignoresSafeArea()
+
+            Group {
+                switch selectedSection ?? .controller {
+                case .controller:
+                    controllerWorkspace
+                case .subsystems:
+                    subsystemsWorkspace
+                case .inspector:
+                    inspectorWorkspace
+                }
+            }
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button {
                     model.isDiagnosticsPresented = true
+                } label: {
+                    Label("Diagnostics", systemImage: "waveform.path.ecg")
+                        .labelStyle(.titleAndIcon)
                 }
                 .keyboardShortcut("d", modifiers: .command)
+                .help("Open Diagnostics Inspector (⌘D)")
 
                 SettingsLink {
-                    HStack(spacing: 5) {
-                        Image(systemName: "gearshape")
-                            .font(.system(size: 11.5, weight: .semibold))
-                        Text("Settings")
-                            .font(.system(size: 11.5, weight: .medium))
-                    }
-                    .foregroundStyle(MotorsportTheme.textSecondary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(MotorsportTheme.panel)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(MotorsportTheme.hairline, lineWidth: 1)
-                    )
+                    Label("Settings", systemImage: "gearshape")
                 }
-                .buttonStyle(.plain)
                 .help("Open Settings (⌘,)")
             }
         }
-    }
-
-    private func headerUtilityButton(
-        systemImage: String,
-        label: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 11.5, weight: .semibold))
-                Text(label)
-                    .font(.system(size: 11.5, weight: .medium))
-            }
-            .foregroundStyle(MotorsportTheme.textSecondary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(MotorsportTheme.panel)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(MotorsportTheme.hairline, lineWidth: 1)
-            )
-        }
-        .buttonStyle(.plain)
     }
 
     private var isConnecting: Bool {
@@ -167,126 +137,150 @@ struct MainWindowView: View {
         return false
     }
 
-    // MARK: - Hero Connection Stage
+    private var isConnected: Bool {
+        if case .connected = model.connectionState {
+            return true
+        }
+        return false
+    }
 
-    private var heroConnectionCard: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .center, spacing: 18) {
-                heroEmblem
+    // MARK: - Minimal Controller Workspace
 
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(heroHeadline)
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(MotorsportTheme.textPrimary)
+    private var controllerWorkspace: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 24)
 
-                    Text(heroSubheadline)
-                        .font(.system(size: 13, weight: .regular))
-                        .foregroundStyle(MotorsportTheme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 20) {
+                HStack(alignment: .center, spacing: 12) {
+                    Text("Controller")
+                        .font(.system(size: 24, weight: .semibold))
+                        .tracking(-0.45)
+                        .foregroundStyle(CompanionTheme.textPrimary)
+
+                    Spacer(minLength: 12)
+
+                    StatusPill(
+                        text: model.connectionState.badgeText,
+                        color: model.connectionState.accentColor,
+                        isPulsing: isConnecting
+                    )
                 }
 
-                Spacer(minLength: 16)
+                heroConnectionCard
+
+                minimalSubsystemStrip
+            }
+            .frame(maxWidth: 580, alignment: .leading)
+            .padding(.horizontal, 32)
+
+            Spacer(minLength: 32)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - Minimal Hero Card
+
+    private var heroConnectionCard: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .center, spacing: 16) {
+                heroEmblem
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(heroHeadline)
+                        .font(.system(size: 16.5, weight: .semibold))
+                        .tracking(-0.3)
+                        .foregroundStyle(CompanionTheme.textPrimary)
+
+                    if let heroShortMeta {
+                        Text(heroShortMeta)
+                            .font(.system(size: 12, weight: .regular))
+                            .foregroundStyle(CompanionTheme.textSecondary)
+                    }
+                }
+
+                Spacer(minLength: 12)
 
                 heroPrimaryControls
             }
 
-            Divider()
-                .overlay(MotorsportTheme.hairline)
+            if hasHeroFooterContent {
+                Divider()
+                    .overlay(CompanionTheme.hairline)
 
-            heroDetailStrip
+                heroDetailStrip
+            }
         }
         .padding(22)
-        .carbonPanel(
-            cornerRadius: 18,
-            borderColor: heroBorderColor
+        .floatingCard(
+            cornerRadius: 16,
+            accentBorder: isConnecting || isConnected
         )
     }
 
-    private var heroBorderColor: Color? {
-        switch model.connectionState {
-        case .disconnected:
-            return nil
-        case .connecting:
-            return MotorsportTheme.gold.opacity(0.35)
-        case .connected:
-            return MotorsportTheme.emerald.opacity(0.38)
-        case .error:
-            return MotorsportTheme.crimson.opacity(0.48)
-        }
-    }
-
     private var heroEmblem: some View {
-        ZStack {
-            Circle()
-                .fill(MotorsportTheme.chassis)
-                .frame(width: 60, height: 60)
-
-            Circle()
-                .strokeBorder(model.connectionState.accentColor.opacity(0.45), lineWidth: 1.5)
-                .frame(width: 60, height: 60)
-
-            Circle()
-                .strokeBorder(MotorsportTheme.gold.opacity(0.18), lineWidth: 1)
-                .frame(width: 48, height: 48)
-
-            Image(systemName: heroSymbolName)
-                .font(.system(size: 23, weight: .medium))
-                .foregroundStyle(heroSymbolColor)
-        }
-    }
-
-    private var heroSymbolName: String {
-        switch model.connectionState {
-        case .disconnected:
-            return "iphone.gen3"
-        case .connecting:
-            return "cable.connector.horizontal"
-        case .connected:
-            return "iphone.gen3.radiowaves.left.and.right"
-        case .error:
-            return "exclamationmark.triangle"
-        }
-    }
-
-    private var heroSymbolColor: Color {
-        switch model.connectionState {
-        case .disconnected:
-            return MotorsportTheme.gold
-        case .connecting:
-            return MotorsportTheme.gold
-        case .connected:
-            return MotorsportTheme.emerald
-        case .error:
-            return MotorsportTheme.crimson
-        }
+        Image("BrandEmblem")
+            .resizable()
+            .interpolation(.high)
+            .scaledToFill()
+            .frame(width: 46, height: 46)
+            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .strokeBorder(
+                        isConnecting || isConnected
+                            ? CompanionTheme.mutedBlue.opacity(0.45)
+                            : CompanionTheme.hairlineStrong,
+                        lineWidth: 1
+                    )
+            )
     }
 
     private var heroHeadline: String {
         switch model.connectionState {
         case .disconnected:
-            return "Connect iPhone via USB-C"
+            return "Ready for USB-C"
         case .connecting(let deviceName, _):
-            return "Linking \(deviceName) over USB-C"
+            return deviceName
         case .connected(let telemetry):
-            return "\(telemetry.deviceName) Connected"
+            return telemetry.deviceName
         case .error(let error):
             return error.title
         }
     }
 
-    private var heroSubheadline: String {
+    private var heroShortMeta: String? {
         switch model.connectionState {
         case .disconnected:
-            if model.manageProcesses {
-                return model.usbTransport.lastStatusNote
+            if model.manageProcesses, !model.usbTransport.discoveredUSBDevices.isEmpty {
+                return "\(model.usbTransport.discoveredUSBDevices.count) iPhone detected"
             }
-            return "Attach your iPhone directly with a USB-C cable and launch PhoneController on iOS. Wireless fallback is disabled."
+            return "Plug in iPhone to begin"
         case .connecting(_, let stage):
-            return "Establishing a deterministic wired tunnel (\(stage.label))."
-        case .connected(let telemetry):
-            return "\(telemetry.systemVersion) · \(telemetry.connectionMedium) bridge verified and ready for telemetry routing."
+            return stage.label
+        case .connected:
+            return "USB-C Active"
         case .error(let error):
-            return error.message
+            return error.code
+        }
+    }
+
+    private var visiblePairingCode: String? {
+        model.lifecycleManager.pairingCode
+    }
+
+    private var isEngineFaulted: Bool {
+        guard model.manageProcesses else { return false }
+        if case .failed = model.lifecycleManager.controllerServerState { return true }
+        if case .failed = model.lifecycleManager.midiReceiverState { return true }
+        return false
+    }
+
+    private var hasHeroFooterContent: Bool {
+        switch model.connectionState {
+        case .disconnected:
+            return visiblePairingCode != nil || isEngineFaulted
+        case .connecting, .connected, .error:
+            return true
         }
     }
 
@@ -298,39 +292,37 @@ struct MainWindowView: View {
                 Button(model.usbTransport.discoveredUSBDevices.isEmpty ? "Retry USB" : "Connect USB-C") {
                     model.performPrimaryAction()
                 }
-                .buttonStyle(MotorsportActionButtonStyle(prominent: true))
-                .help("Scan / reconnect USB-C tunnel via usbmuxd")
+                .buttonStyle(CompanionActionButtonStyle(prominent: true))
             } else {
                 Button("Simulate Link") {
                     model.performPrimaryAction()
                 }
-                .buttonStyle(MotorsportActionButtonStyle(prominent: true))
-                .help("Preview connecting state")
+                .buttonStyle(CompanionActionButtonStyle(prominent: true))
             }
 
         case .connecting:
             Button("Cancel") {
                 model.performPrimaryAction()
             }
-            .buttonStyle(MotorsportActionButtonStyle(prominent: false))
+            .buttonStyle(CompanionActionButtonStyle(prominent: false))
 
         case .connected:
             Button("Disconnect") {
                 model.performPrimaryAction()
             }
-            .buttonStyle(MotorsportActionButtonStyle(prominent: false))
+            .buttonStyle(CompanionActionButtonStyle(prominent: false))
 
         case .error:
             HStack(spacing: 8) {
                 Button("Diagnostics") {
                     model.isDiagnosticsPresented = true
                 }
-                .buttonStyle(MotorsportActionButtonStyle(prominent: false))
+                .buttonStyle(CompanionActionButtonStyle(prominent: false))
 
                 Button(model.manageProcesses ? "Retry USB" : "Retry Link") {
                     model.performPrimaryAction()
                 }
-                .buttonStyle(MotorsportActionButtonStyle(prominent: true))
+                .buttonStyle(CompanionActionButtonStyle(prominent: true))
             }
         }
     }
@@ -339,252 +331,486 @@ struct MainWindowView: View {
     private var heroDetailStrip: some View {
         switch model.connectionState {
         case .disconnected:
-            HStack(spacing: 12) {
-                readinessChip(step: "01", title: "Direct USB-C Cable", detail: "No Wi-Fi or hub hops")
-                readinessChip(step: "02", title: "Trust This Mac", detail: "Confirm iPhone prompt")
-                if model.manageProcesses, let pairingCode = model.lifecycleManager.pairingCode {
-                    readinessChip(step: "PAIR", title: pairingCode, detail: "Enter on iPhone", highlightTitle: true)
-                } else {
-                    readinessChip(step: "03", title: "Launch Controller", detail: "Open iOS companion")
-                }
+            if let pairingCode = visiblePairingCode {
+                PairingCodeInlinePill(code: pairingCode)
+            } else if isEngineFaulted {
+                inlineEngineRecoveryRow
             }
 
         case .connecting(_, let activeStage):
             VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
+                if let pairingCode = visiblePairingCode {
+                    PairingCodeInlinePill(code: pairingCode)
+                } else if isEngineFaulted {
+                    inlineEngineRecoveryRow
+                }
+
+                HStack(spacing: 8) {
                     ForEach(HandshakeStage.allCases, id: \.self) { stage in
                         let isDone = stage.rawValue < activeStage.rawValue
                         let isCurrent = stage == activeStage
-                        HStack(spacing: 8) {
+                        HStack(spacing: 6) {
                             Image(systemName: isDone ? "checkmark.circle.fill" : (isCurrent ? "dot.radiowaves.left.and.right" : "circle"))
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(isDone ? MotorsportTheme.emerald : (isCurrent ? MotorsportTheme.gold : MotorsportTheme.textMuted))
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(isDone || isCurrent ? CompanionTheme.mutedBlue : CompanionTheme.textMuted)
 
                             Text(stage.label)
-                                .font(.system(size: 12, weight: isCurrent ? .semibold : .medium))
-                                .foregroundStyle(isCurrent || isDone ? MotorsportTheme.textPrimary : MotorsportTheme.textMuted)
+                                .font(.system(size: 11.5, weight: isCurrent ? .semibold : .regular))
+                                .foregroundStyle(isCurrent || isDone ? CompanionTheme.textPrimary : CompanionTheme.textMuted)
+                                .lineLimit(1)
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(MotorsportTheme.chassis)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(
-                                    isCurrent ? MotorsportTheme.goldHairline : MotorsportTheme.hairline,
-                                    lineWidth: 1
-                                )
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(CompanionTheme.subtleSurface)
                         )
                     }
-                }
-
-                if model.manageProcesses, let pairingCode = model.lifecycleManager.pairingCode {
-                    HStack(spacing: 10) {
-                        Text("PAIRING CODE")
-                            .font(.system(size: 10, weight: .bold))
-                            .tracking(1.1)
-                            .foregroundStyle(MotorsportTheme.gold)
-
-                        Text(pairingCode)
-                            .font(.system(size: 15, weight: .bold, design: .monospaced))
-                            .tracking(2.0)
-                            .foregroundStyle(MotorsportTheme.textPrimary)
-
-                        Text("Enter this 6-digit code in the iPhone app to authorize the wired controller.")
-                            .font(.system(size: 11.5, weight: .regular))
-                            .foregroundStyle(MotorsportTheme.textSecondary)
-
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(MotorsportTheme.gold.opacity(0.08))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(MotorsportTheme.goldHairline, lineWidth: 1)
-                    )
                 }
             }
 
         case .connected(let telemetry):
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 TelemetryMetricChip(
-                    label: "Transport",
-                    value: telemetry.connectionMedium,
-                    accent: MotorsportTheme.gold
-                )
-                TelemetryMetricChip(
-                    label: "Round-Trip",
+                    label: "Latency",
                     value: String(format: "%.1f ms", telemetry.latencyMilliseconds),
-                    accent: MotorsportTheme.emerald
+                    accent: CompanionTheme.mutedBlue
                 )
                 TelemetryMetricChip(
-                    label: "Input Rate",
+                    label: "Rate",
                     value: "\(telemetry.packetRateHz) Hz",
-                    accent: MotorsportTheme.textPrimary
+                    accent: CompanionTheme.textPrimary
                 )
                 TelemetryMetricChip(
                     label: "Session",
                     value: telemetry.sessionDurationText,
-                    accent: MotorsportTheme.textSecondary
+                    accent: CompanionTheme.textSecondary
                 )
-                Spacer(minLength: 0)
             }
 
         case .error(let error):
-            HStack(spacing: 12) {
-                Text(error.code)
-                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                    .foregroundStyle(MotorsportTheme.crimson)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(MotorsportTheme.crimson.opacity(0.14))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .strokeBorder(MotorsportTheme.crimson.opacity(0.35), lineWidth: 1)
-                    )
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(error.message)
+                        .font(.system(size: 12, weight: .regular))
+                        .foregroundStyle(CompanionTheme.textSecondary)
+                        .lineLimit(showErrorDetails ? nil : 1)
 
-                Text(error.remediation)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(MotorsportTheme.textPrimary.opacity(0.88))
-                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
 
-                Spacer(minLength: 0)
+                    Button(showErrorDetails ? "Hide" : "Details") {
+                        withAnimation(.easeOut(duration: 0.15)) {
+                            showErrorDetails.toggle()
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(CompanionTheme.mutedBlue)
+                }
+
+                if showErrorDetails {
+                    Text(error.remediation)
+                        .font(.system(size: 11.5, weight: .regular))
+                        .foregroundStyle(CompanionTheme.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .padding(10)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(MotorsportTheme.crimson.opacity(0.08))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(MotorsportTheme.crimson.opacity(0.24), lineWidth: 1)
-            )
         }
     }
 
-    private func readinessChip(
-        step: String,
-        title: String,
-        detail: String,
-        highlightTitle: Bool = false
-    ) -> some View {
+    private var inlineEngineRecoveryRow: some View {
         HStack(spacing: 10) {
-            Text(step)
-                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                .foregroundStyle(MotorsportTheme.gold)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 4)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(MotorsportTheme.gold.opacity(0.10))
-                )
+            Circle()
+                .fill(CompanionTheme.subtleError)
+                .frame(width: 6, height: 6)
 
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .font(.system(
-                        size: highlightTitle ? 13 : 12,
-                        weight: highlightTitle ? .bold : .semibold,
-                        design: highlightTitle ? .monospaced : .default
-                    ))
-                    .foregroundStyle(highlightTitle ? MotorsportTheme.gold : MotorsportTheme.textPrimary)
+            Text("Engine fault")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(CompanionTheme.textSecondary)
 
-                Text(detail)
-                    .font(.system(size: 11, weight: .regular))
-                    .foregroundStyle(MotorsportTheme.textMuted)
+            Spacer(minLength: 8)
+
+            Button("Restart") {
+                Task { await model.restartEngines() }
             }
+            .buttonStyle(CompanionActionButtonStyle(prominent: false))
+            .disabled(model.lifecycleManager.isTransitioning)
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 8)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(MotorsportTheme.chassis)
+                .fill(CompanionTheme.subtleSurface)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(highlightTitle ? MotorsportTheme.goldHairline : MotorsportTheme.hairline, lineWidth: 1)
+                .strokeBorder(CompanionTheme.subtleError.opacity(0.25), lineWidth: 1)
         )
     }
 
-    // MARK: - Subsystem Triad
+    // MARK: - Minimal Subsystem Strip
 
-    private var subsystemGrid: some View {
-        HStack(spacing: 14) {
-            SubsystemCard(
-                iconName: "cpu",
+    private var minimalSubsystemStrip: some View {
+        HStack(spacing: 0) {
+            minimalSubsystemItem(
                 title: "Controller Engine",
-                subtitle: model.engineStatus.detail,
-                badgeText: model.engineStatus.title.uppercased(),
-                badgeColor: model.engineStatus.accentColor,
-                footnote: model.engineFootnote,
-                toggleAction: model.manageProcesses ? {
-                    Task { await model.toggleEngines() }
-                } : nil,
-                toggleLabel: model.manageProcesses
-                    ? (model.lifecycleManager.hasAnyActiveProcess ? "Stop" : "Start")
-                    : nil
+                color: model.engineStatus.accentColor
             )
 
-            SubsystemCard(
-                iconName: "pianokeys",
+            Divider()
+                .frame(height: 16)
+                .overlay(CompanionTheme.hairline)
+
+            minimalSubsystemItem(
                 title: "MIDI Output",
-                subtitle: model.midiStatusSummary,
-                badgeText: model.midiOutputState.badgeText,
-                badgeColor: model.midiOutputState.accentColor,
-                footnote: "Steer Pitch Bend · Throttle CC20 · Brake CC21",
-                toggleAction: {
-                    model.setMidiOutputEnabled(!model.settings.midiOutputEnabled)
-                },
-                toggleLabel: model.settings.midiOutputEnabled ? "Mute" : "Enable"
+                color: model.midiOutputState.accentColor
             )
 
-            SubsystemCard(
-                iconName: "keyboard",
+            Divider()
+                .frame(height: 16)
+                .overlay(CompanionTheme.hairline)
+
+            minimalSubsystemItem(
                 title: "Keyboard Output",
-                subtitle: model.keyboardStatusSummary,
-                badgeText: model.keyboardOutputState.badgeText,
-                badgeColor: model.keyboardOutputState.accentColor,
-                footnote: model.lifecycleManager.accessibilityTrusted
-                    ? "Accessibility granted · DRS & Gear Shift HID"
-                    : "Requires Accessibility permission in System Settings",
-                toggleAction: {
-                    model.setKeyboardOutputEnabled(!model.settings.keyboardOutputEnabled)
-                },
-                toggleLabel: model.settings.keyboardOutputEnabled ? "Mute" : "Enable"
+                color: model.keyboardOutputState.accentColor
             )
+
+            if isSubsystemsStripHovered {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(CompanionTheme.textMuted)
+                    .padding(.leading, 6)
+                    .transition(.opacity)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .frame(maxWidth: .infinity)
+        .floatingCard(cornerRadius: 12)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            selectedSection = .subsystems
+        }
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.15)) {
+                isSubsystemsStripHovered = hovering
+            }
+        }
+        .help("Open Subsystems to configure Engine, MIDI, and Keyboard bridges")
+    }
+
+    private func minimalSubsystemItem(title: String, color: Color) -> some View {
+        HStack(spacing: 7) {
+            Circle()
+                .fill(color)
+                .frame(width: 6, height: 6)
+
+            Text(title)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(CompanionTheme.textSecondary)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    // MARK: - Subsystems Workspace
+
+    private var subsystemsWorkspace: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                pageHeader(
+                    overline: "LOCAL PIPELINE",
+                    title: "Subsystems",
+                    subtitle: "Manage internal controller engines, CoreMIDI virtual routing, and Accessibility HID permissions."
+                )
+
+                VStack(spacing: 12) {
+                    subsystemManagementRow(
+                        icon: "cpu",
+                        title: "Controller Engine",
+                        status: model.engineStatus.title,
+                        accent: model.engineStatus.accentColor,
+                        detail: "\(model.engineStatus.detail) · \(model.engineFootnote)"
+                    ) {
+                        HStack(spacing: 8) {
+                            if model.manageProcesses {
+                                Button(model.lifecycleManager.hasAnyActiveProcess ? "Stop" : "Start") {
+                                    Task { await model.toggleEngines() }
+                                }
+                                .buttonStyle(CompanionActionButtonStyle(prominent: false))
+                                .disabled(model.lifecycleManager.isTransitioning)
+
+                                Button("Restart") {
+                                    Task { await model.restartEngines() }
+                                }
+                                .buttonStyle(CompanionActionButtonStyle(prominent: true))
+                                .disabled(model.lifecycleManager.isTransitioning)
+                            } else {
+                                Text("Preview Mode")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(CompanionTheme.textMuted)
+                            }
+                        }
+                    }
+
+                    subsystemManagementRow(
+                        icon: "pianokeys",
+                        title: "MIDI Output",
+                        status: model.midiOutputState.badgeText,
+                        accent: model.midiOutputState.accentColor,
+                        detail: "\(model.midiStatusSummary) · Endpoint \"\(model.midiEndpointName)\" · Pitch Bend, CC20, CC21"
+                    ) {
+                        Button(model.settings.midiOutputEnabled ? "Mute Output" : "Enable Output") {
+                            model.setMidiOutputEnabled(!model.settings.midiOutputEnabled)
+                        }
+                        .buttonStyle(CompanionActionButtonStyle(prominent: !model.settings.midiOutputEnabled))
+                    }
+
+                    subsystemManagementRow(
+                        icon: "keyboard",
+                        title: "Keyboard Output",
+                        status: model.keyboardOutputState.badgeText,
+                        accent: model.keyboardOutputState.accentColor,
+                        detail: model.keyboardStatusSummary
+                    ) {
+                        HStack(spacing: 8) {
+                            if !model.lifecycleManager.accessibilityTrusted {
+                                Button("Grant Accessibility") {
+                                    model.requestAccessibilityPermission()
+                                }
+                                .buttonStyle(CompanionActionButtonStyle(prominent: false))
+                            }
+
+                            Button(model.settings.keyboardOutputEnabled ? "Mute Output" : "Enable Output") {
+                                model.setKeyboardOutputEnabled(!model.settings.keyboardOutputEnabled)
+                            }
+                            .buttonStyle(CompanionActionButtonStyle(prominent: !model.settings.keyboardOutputEnabled))
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: 680, alignment: .leading)
+            .padding(.horizontal, 34)
+            .padding(.vertical, 28)
+            .frame(maxWidth: .infinity)
         }
     }
 
-    // MARK: - Footer Strip
+    private func pageHeader<Trailing: View>(
+        overline: String,
+        title: String,
+        subtitle: String,
+        @ViewBuilder trailing: () -> Trailing = { EmptyView() }
+    ) -> some View {
+        HStack(alignment: .bottom, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(overline)
+                    .font(.system(size: 10, weight: .semibold))
+                    .tracking(0.9)
+                    .foregroundStyle(CompanionTheme.textMuted)
 
-    private var footerBar: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(MotorsportTheme.gold.opacity(0.75))
-                    .frame(width: 5, height: 5)
+                Text(title)
+                    .font(.system(size: 24, weight: .semibold))
+                    .tracking(-0.45)
+                    .foregroundStyle(CompanionTheme.textPrimary)
 
-                Text(model.transportPolicy.subtitle)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(MotorsportTheme.textMuted)
+                Text(subtitle)
+                    .font(.system(size: 12.5, weight: .regular))
+                    .foregroundStyle(CompanionTheme.textSecondary)
             }
 
-            Spacer()
+            Spacer(minLength: 12)
 
-            Text("Diagnostics: ⌘D   ·   Settings: ⌘,")
-                .font(.system(size: 11, weight: .regular, design: .monospaced))
-                .foregroundStyle(MotorsportTheme.textMuted)
+            trailing()
         }
-        .padding(.top, 2)
+    }
+
+    private func subsystemManagementRow<Actions: View>(
+        icon: String,
+        title: String,
+        status: String,
+        accent: Color,
+        detail: String,
+        @ViewBuilder actions: () -> Actions
+    ) -> some View {
+        HStack(spacing: 14) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(CompanionTheme.subtleSurface)
+                    .frame(width: 38, height: 38)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(CompanionTheme.hairline, lineWidth: 1)
+                    )
+
+                Image(systemName: icon)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(accent == CompanionTheme.textMuted ? CompanionTheme.textSecondary : accent)
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 8) {
+                    Text(title)
+                        .font(.system(size: 14, weight: .semibold))
+                        .tracking(-0.2)
+                        .foregroundStyle(CompanionTheme.textPrimary)
+
+                    Text(status)
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .tracking(0.6)
+                        .foregroundStyle(accent)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2.5)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(CompanionTheme.subtleSurface)
+                        )
+                        .overlay(
+                            Capsule(style: .continuous)
+                                .strokeBorder(CompanionTheme.hairline, lineWidth: 1)
+                        )
+                }
+
+                Text(detail)
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(CompanionTheme.textSecondary)
+                    .lineLimit(2)
+            }
+
+            Spacer(minLength: 12)
+
+            actions()
+        }
+        .padding(16)
+        .floatingCard(cornerRadius: 14)
+    }
+
+    // MARK: - Inspector Workspace
+
+    private var inspectorWorkspace: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                pageHeader(
+                    overline: "TRANSPORT & TELEMETRY",
+                    title: "Transport Inspector",
+                    subtitle: "Live usbmuxd tunnel diagnostics, pairing token, and recent companion events."
+                ) {
+                    HStack(spacing: 8) {
+                        Button("Copy Report") {
+                            model.copyDiagnosticsToPasteboard()
+                        }
+                        .buttonStyle(CompanionActionButtonStyle(prominent: false))
+
+                        Button("Open Full Window") {
+                            model.isDiagnosticsPresented = true
+                        }
+                        .buttonStyle(CompanionActionButtonStyle(prominent: true))
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 12) {
+                        TelemetryMetricChip(
+                            label: "Daemon Socket",
+                            value: USBTransportConstants.usbmuxdSocketPath
+                        )
+                        TelemetryMetricChip(
+                            label: "Pairing Code",
+                            value: model.lifecycleManager.pairingCode ?? "Standby",
+                            accent: CompanionTheme.mutedBlue
+                        )
+                    }
+
+                    HStack(spacing: 12) {
+                        TelemetryMetricChip(
+                            label: "USB Devices",
+                            value: "\(model.usbTransport.discoveredUSBDevices.count) wired"
+                        )
+                        TelemetryMetricChip(
+                            label: "Relayed Frames",
+                            value: "\(model.usbTransport.totalPacketsRelayed) (\(model.usbTransport.packetRateHz) Hz)"
+                        )
+                    }
+                }
+                .padding(16)
+                .floatingCard(cornerRadius: 14)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Recent Events")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .tracking(-0.2)
+                        .foregroundStyle(CompanionTheme.textSecondary)
+
+                    VStack(spacing: 6) {
+                        ForEach(model.diagnostics.prefix(10)) { entry in
+                            HStack(alignment: .top, spacing: 10) {
+                                Text(entry.severity.rawValue)
+                                    .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(entry.severity.color)
+                                    .frame(width: 40, alignment: .leading)
+
+                                Text(entry.subsystem)
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(CompanionTheme.textSecondary)
+                                    .frame(width: 78, alignment: .leading)
+
+                                Text(entry.message)
+                                    .font(.system(size: 11.5, weight: .regular))
+                                    .foregroundStyle(CompanionTheme.textPrimary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(CompanionTheme.subtleSurface)
+                            )
+                        }
+                    }
+                    .padding(12)
+                    .floatingCard(cornerRadius: 14)
+                }
+            }
+            .frame(maxWidth: 680, alignment: .leading)
+            .padding(.horizontal, 34)
+            .padding(.vertical, 28)
+            .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+private struct WindowAccessibilityBridge: NSViewRepresentable {
+    let title: String
+
+    func makeNSView(context: Context) -> BridgeView {
+        let view = BridgeView(frame: .zero)
+        view.desiredTitle = title
+        return view
+    }
+
+    func updateNSView(_ nsView: BridgeView, context: Context) {
+        nsView.desiredTitle = title
+        nsView.applyWindowConfiguration()
+    }
+
+    final class BridgeView: NSView {
+        var desiredTitle: String = ""
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            applyWindowConfiguration()
+            DispatchQueue.main.async { [weak self] in
+                self?.applyWindowConfiguration()
+            }
+        }
+
+        func applyWindowConfiguration() {
+            guard let window else { return }
+            window.title = desiredTitle
+            window.titleVisibility = .hidden
+            window.setAccessibilityTitle(desiredTitle)
+            window.setAccessibilityLabel(desiredTitle)
+        }
     }
 }

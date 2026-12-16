@@ -27,6 +27,7 @@ final class CompanionViewModel {
     private var previewEngineStatus: EngineStatus = .standby
     private var previewMidiState: OutputBridgeState = .ready
     private var previewKeyboardState: OutputBridgeState = .ready
+    private var hasPerformedInitialEngineStart = false
 
     init(
         initialPreset: PreviewConnectionPreset = .disconnected,
@@ -48,6 +49,8 @@ final class CompanionViewModel {
         self.usbTransport.onDiagnosticEvent = { [weak self] severity, subsystem, message in
             self?.log(severity: severity, subsystem: subsystem, message: message)
         }
+
+        self.usbTransport.setGameInputForwardingEnabled(settings.keyboardOutputEnabled)
 
         log(
             severity: .info,
@@ -154,8 +157,8 @@ final class CompanionViewModel {
             return .ready
         case .starting:
             return .ready
-        case .failed:
-            return .permissionRequired("Check MIDI bridge diagnostics")
+        case .failed(let reason):
+            return .fault(reason)
         case .permissionRequired(let note):
             return .permissionRequired(note)
         case .idle, .stopped:
@@ -184,8 +187,8 @@ final class CompanionViewModel {
             return .ready
         case .permissionRequired(let note):
             return .permissionRequired(note)
-        case .failed:
-            return .permissionRequired("Check keyboard bridge diagnostics")
+        case .failed(let reason):
+            return .fault(reason)
         case .idle, .stopped:
             return lifecycleManager.accessibilityTrusted
                 ? .ready
@@ -230,7 +233,7 @@ final class CompanionViewModel {
             return "Streaming CC20 / CC21 · Ch \(settings.midiChannel)"
         case .disabled:
             return "Muted in Settings"
-        case .permissionRequired(let note):
+        case .permissionRequired(let note), .fault(let note):
             return note
         }
     }
@@ -246,19 +249,47 @@ final class CompanionViewModel {
             return "Live HID events · Accessibility ready"
         case .disabled:
             return "Muted in Settings"
-        case .permissionRequired(let note):
+        case .permissionRequired(let note), .fault(let note):
             return note
+        }
+    }
+
+    var menuBarSystemImage: String {
+        switch connectionState {
+        case .connected:
+            return "gamecontroller.fill"
+        case .error:
+            return "exclamationmark.triangle"
+        case .disconnected, .connecting:
+            return "gamecontroller"
         }
     }
 
     // MARK: - Process Lifecycle & USB Controls
 
     func startEnginesIfConfigured() async {
-        guard manageProcesses else { return }
+        guard manageProcesses, !hasPerformedInitialEngineStart else { return }
+        hasPerformedInitialEngineStart = true
+        usbTransport.setGameInputForwardingEnabled(settings.keyboardOutputEnabled)
         if settings.autoArmEngineOnConnect {
             await lifecycleManager.startAll()
         }
         usbTransport.start()
+    }
+
+    func requestAccessibilityPermission() {
+        let trusted = PermissionsInspector.isAccessibilityTrusted(promptIfNeeded: true)
+        lifecycleManager.refreshAccessibilityStatus()
+        log(
+            severity: trusted ? .info : .warning,
+            subsystem: "Keyboard",
+            message: trusted
+                ? "Accessibility authorization verified for game input."
+                : "Accessibility authorization requested in System Settings."
+        )
+        if !trusted {
+            PermissionsInspector.openAccessibilitySettings()
+        }
     }
 
     func toggleEngines() async {
@@ -374,6 +405,10 @@ final class CompanionViewModel {
 
     func setKeyboardOutputEnabled(_ enabled: Bool) {
         settings.keyboardOutputEnabled = enabled
+        usbTransport.setGameInputForwardingEnabled(
+            enabled,
+            reason: enabled ? "Keyboard HID output enabled." : "Game keyboard input paused — released held keys."
+        )
         if !manageProcesses {
             if !enabled {
                 previewKeyboardState = .disabled

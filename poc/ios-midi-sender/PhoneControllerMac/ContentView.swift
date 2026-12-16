@@ -8,22 +8,30 @@ struct ContentView: View {
     }
 }
 
-#Preview("Disconnected") {
-    ContentView(model: CompanionViewModel(initialPreset: .disconnected))
-        .frame(width: 860, height: 560)
+#Preview("Disconnected · Light") {
+    let model = CompanionViewModel(initialPreset: .disconnected)
+    model.lifecycleManager.pairingCode = "744863"
+    return ContentView(model: model)
+        .frame(width: 960, height: 630)
+        .preferredColorScheme(.light)
 }
 
-#Preview("Connecting") {
-    ContentView(model: CompanionViewModel(initialPreset: .connecting))
-        .frame(width: 860, height: 560)
+#Preview("Connecting · Light") {
+    let model = CompanionViewModel(initialPreset: .connecting)
+    model.lifecycleManager.pairingCode = "744863"
+    return ContentView(model: model)
+        .frame(width: 960, height: 630)
+        .preferredColorScheme(.light)
 }
 
-#Preview("Connected") {
+#Preview("Connected · Dark") {
     ContentView(model: CompanionViewModel(initialPreset: .connected))
-        .frame(width: 860, height: 560)
+        .frame(width: 960, height: 630)
+        .preferredColorScheme(.dark)
 }
 
-#Preview("Error") {
+#Preview("Error · Dark") {
     ContentView(model: CompanionViewModel(initialPreset: .error))
-        .frame(width: 860, height: 560)
+        .frame(width: 960, height: 630)
+        .preferredColorScheme(.dark)
 }

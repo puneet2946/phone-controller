@@ -1,12 +1,48 @@
 import AppKit
+import Darwin
 import SwiftUI
 
 @MainActor
 final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
     weak var lifecycleManager: ProcessLifecycleManager?
     weak var usbTransport: USBTransportCoordinator?
+    var showMainWindowOnLaunch = false
+    var onDidFinishLaunching: (@MainActor () -> Void)?
+
+    private var sigtermSource: DispatchSourceSignal?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if let icnsURL = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+           let appIcon = NSImage(contentsOf: icnsURL)
+        {
+            NSApplication.shared.applicationIconImage = appIcon
+        }
+
+        if showMainWindowOnLaunch {
+            NSApplication.shared.setActivationPolicy(.regular)
+            NSApplication.shared.activate(ignoringOtherApps: true)
+        }
+
+        Darwin.signal(SIGTERM, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        source.setEventHandler {
+            NSApplication.shared.terminate(nil)
+        }
+        source.resume()
+        sigtermSource = source
+
+        let launchHandler = onDidFinishLaunching
+        onDidFinishLaunching = nil
+        launchHandler?()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
 
     func applicationWillTerminate(_ notification: Notification) {
+        sigtermSource?.cancel()
+        sigtermSource = nil
         usbTransport?.stopSynchronously()
         lifecycleManager?.terminateAllSynchronously()
     }
@@ -16,6 +52,7 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
 struct PhoneControllerMacApp: App {
     @NSApplicationDelegateAdaptor(AppLifecycleDelegate.self) private var appDelegate
     @State private var model: CompanionViewModel
+    private let openMainWindowOnLaunch: Bool
 
     init() {
         let args = ProcessInfo.processInfo.arguments
@@ -24,6 +61,7 @@ struct PhoneControllerMacApp: App {
         let isPreviewEnv = env["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
         let isUnitTestHost = env["XCTestConfigurationFilePath"] != nil || env["XCTestSessionIdentifier"] != nil
         let autoManage = !isPreviewEnv && !isUnitTestHost && !args.contains("--no-auto-start")
+        let showMainOnLaunch = args.contains("--show-main-window") || args.contains { $0.hasPrefix("--preview-state=") }
 
         let lifecycle = ProcessLifecycleManager()
         let usbTransport = USBTransportCoordinator()
@@ -34,9 +72,27 @@ struct PhoneControllerMacApp: App {
             manageProcesses: autoManage
         )
         _model = State(initialValue: viewModel)
+        self.openMainWindowOnLaunch = showMainOnLaunch
+
+        if !isPreviewEnv && !isUnitTestHost {
+            appDelegate.showMainWindowOnLaunch = showMainOnLaunch
+            appDelegate.lifecycleManager = viewModel.lifecycleManager
+            appDelegate.usbTransport = viewModel.usbTransport
+            appDelegate.onDidFinishLaunching = { [weak viewModel] in
+                guard let viewModel else { return }
+                Task { @MainActor in
+                    await viewModel.startEnginesIfConfigured()
+                }
+            }
+        }
     }
 
     var body: some Scene {
+        MenuBarExtra("PhoneController", systemImage: model.menuBarSystemImage) {
+            MenuBarPopoverView(model: model)
+        }
+        .menuBarExtraStyle(.window)
+
         Window("PhoneController", id: "main") {
             ContentView(model: model)
                 .task {
@@ -45,9 +101,12 @@ struct PhoneControllerMacApp: App {
                     await model.startEnginesIfConfigured()
                 }
         }
-        .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 860, height: 560)
+        .windowStyle(.automatic)
+        .windowToolbarStyle(.unified(showsTitle: false))
+        .defaultSize(width: 960, height: 630)
         .windowResizability(.contentMinSize)
+        .defaultLaunchBehavior(openMainWindowOnLaunch ? .presented : .suppressed)
+        .restorationBehavior(.disabled)
         .commands {
             CommandMenu("Companion") {
                 Button("Diagnostics & Inspector") {
@@ -84,9 +143,17 @@ struct PhoneControllerMacApp: App {
             }
         }
 
+        Window("Diagnostics & Transport Inspector", id: "diagnostics") {
+            DiagnosticsView(model: model)
+        }
+        .windowResizability(.contentSize)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+
         Settings {
             SettingsView(model: model)
         }
+        .defaultLaunchBehavior(.suppressed)
     }
 
     private static func resolveInitialPreset(from arguments: [String]) -> PreviewConnectionPreset {

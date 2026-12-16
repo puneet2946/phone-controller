@@ -156,6 +156,12 @@ nonisolated protocol ProcessLaunching: Sendable {
 
 // MARK: - BSD Child Process Discovery (Orphan Prevention)
 
+@_silgen_name("proc_listallpids")
+private nonisolated func darwinProcListAllPids(
+    _ buffer: UnsafeMutableRawPointer?,
+    _ buffersize: Int32
+) -> Int32
+
 @_silgen_name("proc_listchildpids")
 private nonisolated func darwinProcListChildPids(
     _ ppid: pid_t,
@@ -171,6 +177,22 @@ private nonisolated func darwinProcPidPath(
 ) -> Int32
 
 nonisolated enum ProcessTreeCleaner {
+    static func allRunningPIDs() -> [pid_t] {
+        let estimatedCount = darwinProcListAllPids(nil, 0)
+        guard estimatedCount > 0 else { return [] }
+
+        let capacity = max(Int(estimatedCount) + 128, 1024)
+        var pids = [pid_t](repeating: 0, count: capacity)
+        let bufferByteSize = Int32(capacity * MemoryLayout<pid_t>.size)
+        let returnedCount = pids.withUnsafeMutableBytes { rawBuffer in
+            darwinProcListAllPids(rawBuffer.baseAddress, bufferByteSize)
+        }
+        guard returnedCount > 0 else { return [] }
+
+        let actualCount = min(Int(returnedCount), pids.count)
+        return pids.prefix(actualCount).filter { $0 > 0 }
+    }
+
     /// Returns direct child PIDs for `parentPID` using Darwin `libproc` (no shell subprocesses).
     /// Note: `proc_listchildpids` returns the number of PID entries written (not byte count).
     static func directChildPIDs(of parentPID: pid_t) -> [pid_t] {
@@ -207,6 +229,75 @@ nonisolated enum ProcessTreeCleaner {
             sendSignalToDescendants(of: child, signal: signal)
             _ = Darwin.kill(child, signal)
         }
+    }
+
+    /// Terminates orphaned processes belonging strictly to PhoneControllerMac's bundled `Runtime`
+    /// left behind by a previous crash, SIGKILL, or Xcode rebuild (prevents `EADDRINUSE` on startup).
+    @discardableResult
+    static func cleanupOrphanedBundledRuntime(
+        matching configuration: RuntimeConfiguration,
+        excludingPIDs: Set<pid_t> = []
+    ) -> [String] {
+        let currentPID = getpid()
+        let exactPaths: Set<String> = [
+            configuration.nodeExecutableURL.standardizedFileURL.path,
+            configuration.midiReceiverExecutableURL.standardizedFileURL.path,
+            configuration.midiOutputExecutableURL.standardizedFileURL.path,
+            configuration.keyboardBridgeExecutableURL.standardizedFileURL.path
+        ]
+        let bundledSuffixes = [
+            "/PhoneControllerMac.app/Contents/Resources/Runtime/bin/node",
+            "/PhoneControllerMac.app/Contents/Resources/Runtime/poc/mac-midi-receiver/.build/release/mac-midi-receiver",
+            "/PhoneControllerMac.app/Contents/Resources/Runtime/poc/mac-midi-receiver/.build/release/mac-midi-output",
+            "/PhoneControllerMac.app/Contents/Resources/Runtime/server/native/keyboard-bridge"
+        ]
+
+        var matchedTargets: [(pid: pid_t, path: String)] = []
+        for pid in allRunningPIDs() {
+            guard pid != currentPID, !excludingPIDs.contains(pid) else { continue }
+            guard let path = executablePath(of: pid) else { continue }
+            let standardized = URL(fileURLWithPath: path).standardizedFileURL.path
+            let isMatch = exactPaths.contains(standardized)
+                || bundledSuffixes.contains(where: { standardized.hasSuffix($0) })
+            if isMatch {
+                matchedTargets.append((pid, standardized))
+            }
+        }
+
+        guard !matchedTargets.isEmpty else { return [] }
+
+        var notes: [String] = []
+        for target in matchedTargets {
+            sendSignalToDescendants(of: target.pid, signal: SIGTERM)
+            _ = Darwin.kill(target.pid, SIGTERM)
+        }
+
+        let deadline = Date().addingTimeInterval(0.6)
+        while Date() < deadline {
+            let anyAlive = matchedTargets.contains { target in
+                Darwin.kill(target.pid, 0) == 0
+            }
+            if !anyAlive {
+                break
+            }
+            Thread.sleep(forTimeInterval: 0.04)
+        }
+
+        for target in matchedTargets {
+            let name = URL(fileURLWithPath: target.path).lastPathComponent
+            if Darwin.kill(target.pid, 0) == 0,
+               let currentPath = executablePath(of: target.pid),
+               URL(fileURLWithPath: currentPath).standardizedFileURL.path == target.path
+            {
+                sendSignalToDescendants(of: target.pid, signal: SIGKILL)
+                _ = Darwin.kill(target.pid, SIGKILL)
+                notes.append("Force-cleaned orphaned \(name) (PID \(target.pid))")
+            } else {
+                notes.append("Cleaned orphaned \(name) (PID \(target.pid))")
+            }
+        }
+
+        return notes
     }
 }
 

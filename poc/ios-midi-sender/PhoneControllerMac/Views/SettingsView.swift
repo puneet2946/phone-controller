@@ -21,8 +21,7 @@ struct SettingsView: View {
                 }
         }
         .padding(20)
-        .frame(width: 500, height: 340)
-        .preferredColorScheme(.dark)
+        .frame(width: 520, height: 420)
     }
 
     private var generalTab: some View {
@@ -62,20 +61,24 @@ struct SettingsView: View {
                 .disabled(!model.settings.midiOutputEnabled)
             }
 
-            Section("Keyboard HID Bridge") {
+            Section("Game Keyboard Input") {
                 Toggle(
-                    "Enable Keyboard Action Output (DRS / Gear Shifts)",
+                    "Enable Game Keyboard Input",
                     isOn: Binding(
                         get: { model.settings.keyboardOutputEnabled },
                         set: { model.setKeyboardOutputEnabled($0) }
                     )
                 )
 
+                Text("Steer ←/→ · Throttle ↑ · Brake/Drift ↓ · Nitro Space · Pause Esc")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
                 LabeledContent("Accessibility Authorization") {
                     HStack(spacing: 8) {
                         Text(model.lifecycleManager.accessibilityTrusted ? "Granted" : "Required for CGEvent")
                             .font(.caption)
-                            .foregroundStyle(model.lifecycleManager.accessibilityTrusted ? MotorsportTheme.emerald : MotorsportTheme.amber)
+                            .foregroundStyle(model.lifecycleManager.accessibilityTrusted ? CompanionTheme.mutedBlue : CompanionTheme.subtleWarning)
 
                         Button("Refresh") {
                             model.lifecycleManager.refreshAccessibilityStatus()
@@ -83,7 +86,12 @@ struct SettingsView: View {
                         .controlSize(.small)
 
                         if !model.lifecycleManager.accessibilityTrusted {
-                            Button("Open Settings") {
+                            Button("Authorize...") {
+                                model.requestAccessibilityPermission()
+                            }
+                            .controlSize(.small)
+
+                            Button("System Settings") {
                                 PermissionsInspector.openAccessibilitySettings()
                             }
                             .controlSize(.small)
@@ -101,7 +109,7 @@ struct SettingsView: View {
                 LabeledContent("Transport Mode") {
                     Text("USB-C Direct Only")
                         .fontWeight(.semibold)
-                        .foregroundStyle(MotorsportTheme.gold)
+                        .foregroundStyle(CompanionTheme.mutedBlue)
                 }
 
                 LabeledContent("Wi-Fi Fallback") {

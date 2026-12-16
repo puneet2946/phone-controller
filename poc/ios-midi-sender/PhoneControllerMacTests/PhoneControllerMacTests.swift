@@ -14,16 +14,24 @@ private nonisolated final class MockProcessHandle: ProcessHandle, @unchecked Sen
     private(set) var forceKillCount = 0
     var autoExitOnTerminate: Bool
 
+    private var onLine: (@Sendable (ProcessOutputStream, String) -> Void)?
     private var onExit: (@Sendable (ProcessExitStatus) -> Void)?
 
     init(
         pid: Int32,
         autoExitOnTerminate: Bool = true,
+        onLine: (@Sendable (ProcessOutputStream, String) -> Void)? = nil,
         onExit: (@Sendable (ProcessExitStatus) -> Void)? = nil
     ) {
         self.processIdentifier = pid
         self.autoExitOnTerminate = autoExitOnTerminate
+        self.onLine = onLine
         self.onExit = onExit
+    }
+
+    func emit(_ stream: ProcessOutputStream, _ line: String) {
+        let handler = lock.withLock { onLine }
+        handler?(stream, line)
     }
 
     var isRunning: Bool {
@@ -125,7 +133,11 @@ private nonisolated final class MockProcessLauncher: ProcessLaunching, @unchecke
             autoExit = true
         }
 
-        let handle = MockProcessHandle(pid: setup.pid, autoExitOnTerminate: autoExit) { [weak self] exitStatus in
+        let handle = MockProcessHandle(
+            pid: setup.pid,
+            autoExitOnTerminate: autoExit,
+            onLine: onLine
+        ) { [weak self] exitStatus in
             if exitStatus.status == 0 {
                 self?.lock.withLock {
                     self?.terminationOrder.append(role)
@@ -465,6 +477,56 @@ struct PhoneControllerMacTests {
         #expect(manager.controllerServerState == .stopped)
         #expect(launcher.midiHandles.allSatisfy { !$0.isRunning })
         #expect(launcher.serverHandles.allSatisfy { !$0.isRunning })
+    }
+
+    @Test func orphanCleanerRunsBeforeStartupAndStderrSurfacesFailureDetails() async throws {
+        final class Counter: @unchecked Sendable {
+            private let lock = NSLock()
+            var count = 0
+            func increment() {
+                lock.lock()
+                count += 1
+                lock.unlock()
+            }
+        }
+
+        let cleanerCounter = Counter()
+        let launcher = MockProcessLauncher()
+        let manager = ProcessLifecycleManager(
+            configurationProvider: { makeValidTestConfig() },
+            validator: { _ in [] },
+            launcher: launcher,
+            orphanCleaner: { _, _ in
+                cleanerCounter.increment()
+                return ["Cleaned orphaned node (PID 99999)"]
+            },
+            accessibilityChecker: { true },
+            startupTimeout: .seconds(2)
+        )
+
+        await manager.startAll()
+        #expect(cleanerCounter.count == 1)
+        #expect(manager.consoleLogs.contains(where: { $0.line == "Cleaned orphaned node (PID 99999)" }))
+
+        let serverHandle = try #require(launcher.serverHandles.first)
+        serverHandle.emit(.stderr, "Error: listen EADDRINUSE: address already in use 127.0.0.1:8080")
+        serverHandle.simulateExit(status: 1, reason: .exit)
+
+        for _ in 0..<40 {
+            if case .failed = manager.controllerServerState { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        if case .failed(let failure) = manager.controllerServerState {
+            #expect(failure.kind == .exitedUnexpectedly(1))
+        } else {
+            Issue.record("Expected failed state with stderr reason")
+        }
+        #expect(manager.lastError?.contains("EADDRINUSE") == true)
+
+        let viewModel = CompanionViewModel(lifecycleManager: manager, manageProcesses: true)
+        #expect(viewModel.midiOutputState == .fault("Controller server exited"))
+        #expect(viewModel.midiOutputState.badgeText == "FAULT")
     }
 }
 
@@ -1473,5 +1535,116 @@ private nonisolated final class LoopbackTestServerState: @unchecked Sendable {
         #expect(nodeState.snapshotMessages().contains(where: { $0.contains("\"type\":\"controls\"") }))
 
         coordinator.stopSynchronously()
+    }
+
+    @Test func keyboardMuteSendsNeutralReleaseAndSuppressesGameControlsUntilResumed() async throws {
+        let mockClient = MockUsbmuxClient()
+        let tunnel = MockUsbmuxTunnel()
+        mockClient.connectBehaviors = [.success(tunnel)]
+        let bridge = MockLocalBridge()
+
+        let coordinator = USBTransportCoordinator(
+            usbmuxClient: mockClient,
+            localBridgeFactory: { bridge },
+            retryDelayProvider: { _ in .milliseconds(10) }
+        )
+        let viewModel = CompanionViewModel(
+            usbTransport: coordinator,
+            manageProcesses: true
+        )
+
+        coordinator.start()
+        let usbDevice = UsbmuxDeviceRecord(
+            deviceID: 88,
+            connectionType: "USB",
+            serialNumber: "USB-88",
+            productID: 4776,
+            locationID: nil,
+            connectionSpeed: 480_000_000
+        )
+        mockClient.emitEvent(.attached(usbDevice))
+
+        for _ in 0..<40 {
+            if coordinator.phase == .awaitingControllerAuth(usbDevice) { break }
+            try await Task.sleep(for: .milliseconds(15))
+        }
+        #expect(coordinator.phase == .awaitingControllerAuth(usbDevice))
+
+        // Authenticate and send an active control + action frame
+        tunnel.simulateIncomingText("{\"type\":\"hello\",\"protocolVersion\":1}")
+        for _ in 0..<40 {
+            if !bridge.sentTexts.isEmpty { break }
+            try await Task.sleep(for: .milliseconds(15))
+        }
+
+        let liveControls = "{\"type\":\"controls\",\"sequence\":10,\"state\":{\"steering\":0.75,\"throttle\":1,\"brake\":0}}"
+        tunnel.simulateIncomingText(liveControls)
+        for _ in 0..<40 {
+            if bridge.sentTexts.contains(liveControls) { break }
+            try await Task.sleep(for: .milliseconds(15))
+        }
+        #expect(bridge.sentTexts.contains(liveControls))
+
+        // Pause game keyboard output -> must emit neutral release packet and suppress controls/actions
+        viewModel.setKeyboardOutputEnabled(false)
+        let releaseFrame = "{\"type\":\"controls\",\"sequence\":0,\"state\":{\"steering\":0,\"throttle\":0,\"brake\":0}}"
+        for _ in 0..<40 {
+            if bridge.sentTexts.contains(releaseFrame) { break }
+            try await Task.sleep(for: .milliseconds(15))
+        }
+        #expect(bridge.sentTexts.contains(releaseFrame))
+
+        let mutedControls = "{\"type\":\"controls\",\"sequence\":11,\"state\":{\"steering\":-0.9,\"throttle\":0,\"brake\":1}}"
+        let mutedAction = "{\"type\":\"action\",\"sequence\":12,\"action\":\"drs\",\"pressed\":true}"
+        tunnel.simulateIncomingText(mutedControls)
+        tunnel.simulateIncomingText(mutedAction)
+        try await Task.sleep(for: .milliseconds(40))
+        #expect(!bridge.sentTexts.contains(mutedControls))
+        #expect(!bridge.sentTexts.contains(mutedAction))
+
+        // Re-enable game keyboard output -> controls and actions resume forwarding
+        viewModel.setKeyboardOutputEnabled(true)
+        let resumedControls = "{\"type\":\"controls\",\"sequence\":13,\"state\":{\"steering\":0.2,\"throttle\":0.9,\"brake\":0}}"
+        let resumedAction = "{\"type\":\"action\",\"sequence\":14,\"action\":\"drs\",\"pressed\":true}"
+        tunnel.simulateIncomingText(resumedControls)
+        tunnel.simulateIncomingText(resumedAction)
+        for _ in 0..<40 {
+            if bridge.sentTexts.contains(resumedControls) && bridge.sentTexts.contains(resumedAction) { break }
+            try await Task.sleep(for: .milliseconds(15))
+        }
+        #expect(bridge.sentTexts.contains(resumedControls))
+        #expect(bridge.sentTexts.contains(resumedAction))
+
+        coordinator.stopSynchronously()
+    }
+
+    @Test func backgroundLaunchStartsEnginesOnceEvenWhenWindowOpensLater() async {
+        let launcher = MockProcessLauncher()
+        let manager = ProcessLifecycleManager(
+            configurationProvider: { makeValidTestConfig() },
+            validator: { _ in [] },
+            launcher: launcher,
+            accessibilityChecker: { true },
+            startupTimeout: .seconds(2),
+            shutdownGraceTimeout: .milliseconds(300)
+        )
+        let usbCoordinator = USBTransportCoordinator(usbmuxClient: MockUsbmuxClient())
+        let viewModel = CompanionViewModel(
+            lifecycleManager: manager,
+            usbTransport: usbCoordinator,
+            manageProcesses: true
+        )
+
+        // First call from AppLifecycleDelegate.applicationDidFinishLaunching
+        await viewModel.startEnginesIfConfigured()
+        // Second call when user later opens Controller Window
+        await viewModel.startEnginesIfConfigured()
+
+        #expect(launcher.launchedRoles == [.midiReceiver, .controllerServer])
+        #expect(manager.allEnginesRunning)
+        #expect(usbCoordinator.phase == .listening)
+
+        await manager.stopAll()
+        usbCoordinator.stopSynchronously()
     }
 }

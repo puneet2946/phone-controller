@@ -32,6 +32,7 @@ final class ProcessLifecycleManager {
     private let configurationProvider: @Sendable () -> RuntimeConfiguration
     private let validator: @Sendable (RuntimeConfiguration) -> [RuntimeArtifactIssue]
     private let launcher: any ProcessLaunching
+    private let orphanCleaner: (@Sendable (RuntimeConfiguration, Set<pid_t>) -> [String])?
     private let accessibilityChecker: @MainActor () -> Bool
     private let startupTimeout: Duration
     private let shutdownGraceTimeout: Duration
@@ -41,6 +42,8 @@ final class ProcessLifecycleManager {
 
     private var midiReceiverReady = false
     private var controllerServerReady = false
+    private var lastMidiReceiverStderrReason: String?
+    private var lastControllerServerStderrReason: String?
     private var intentionalStop = false
     private var activeGeneration: UInt64 = 0
 
@@ -48,6 +51,7 @@ final class ProcessLifecycleManager {
         configurationProvider: @escaping @Sendable () -> RuntimeConfiguration = { RuntimeLocator.bundled() },
         validator: @escaping @Sendable (RuntimeConfiguration) -> [RuntimeArtifactIssue] = { RuntimeLocator.validate($0) },
         launcher: any ProcessLaunching = SystemProcessLauncher(),
+        orphanCleaner: (@Sendable (RuntimeConfiguration, Set<pid_t>) -> [String])? = nil,
         accessibilityChecker: @escaping @MainActor () -> Bool = { PermissionsInspector.isAccessibilityTrusted() },
         startupTimeout: Duration = .seconds(6),
         shutdownGraceTimeout: Duration = .seconds(2)
@@ -55,6 +59,7 @@ final class ProcessLifecycleManager {
         self.configurationProvider = configurationProvider
         self.validator = validator
         self.launcher = launcher
+        self.orphanCleaner = orphanCleaner
         self.accessibilityChecker = accessibilityChecker
         self.startupTimeout = startupTimeout
         self.shutdownGraceTimeout = shutdownGraceTimeout
@@ -124,9 +129,33 @@ final class ProcessLifecycleManager {
             return
         }
 
+        // Reclaim any orphaned runtime processes left over from a prior SIGKILL/crash/rebuild
+        // so ports (such as 127.0.0.1:8080) and CoreMIDI endpoints are free before startup.
+        let excludedPIDs: Set<pid_t> = Set(
+            [midiReceiverHandle?.processIdentifier, controllerServerHandle?.processIdentifier]
+                .compactMap { $0 }
+        )
+        let cleanupNotes: [String]
+        if let orphanCleaner {
+            cleanupNotes = orphanCleaner(config, excludedPIDs)
+        } else if launcher is SystemProcessLauncher {
+            cleanupNotes = ProcessTreeCleaner.cleanupOrphanedBundledRuntime(
+                matching: config,
+                excludingPIDs: excludedPIDs
+            )
+        } else {
+            cleanupNotes = []
+        }
+        for note in cleanupNotes {
+            appendLog(source: "Lifecycle", stream: .lifecycle, line: note)
+            onDiagnosticEvent?(.warning, "Lifecycle", note)
+        }
+
         // Step 1: Launch native Swift MIDI receiver
         midiReceiverState = .starting
         midiReceiverReady = false
+        lastMidiReceiverStderrReason = nil
+        lastControllerServerStderrReason = nil
         appendLog(source: "Lifecycle", stream: .lifecycle, line: "Starting Swift MIDI receiver...")
 
         do {
@@ -428,6 +457,12 @@ final class ProcessLifecycleManager {
     ) {
         guard generation == activeGeneration else { return }
         appendLog(source: "MIDI Receiver", stream: stream, line: line)
+        if stream == .stderr {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                lastMidiReceiverStderrReason = trimmed
+            }
+        }
 
         if line.contains("Created virtual MIDI destination:") || line.contains("Listening for CoreMIDI events") {
             midiReceiverReady = true
@@ -445,6 +480,12 @@ final class ProcessLifecycleManager {
     ) {
         guard generation == activeGeneration else { return }
         appendLog(source: "Controller Server", stream: stream, line: line)
+        if stream == .stderr {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty && (trimmed.localizedCaseInsensitiveContains("Error:") || lastControllerServerStderrReason == nil) {
+                lastControllerServerStderrReason = trimmed
+            }
+        }
 
         if let range = line.range(of: "Server listening on ") {
             websocketListenEndpoint = String(line[range.upperBound...]).trimmingCharacters(in: .whitespaces)
@@ -486,14 +527,15 @@ final class ProcessLifecycleManager {
             return
         }
 
+        let baseMessage = "Swift MIDI receiver exited unexpectedly (code \(exitStatus.status))."
         let failure = ProcessFailure(
             kind: .exitedUnexpectedly(exitStatus.status),
-            message: "Swift MIDI receiver exited unexpectedly (code \(exitStatus.status))."
+            message: baseMessage
         )
         midiReceiverState = .failed(failure)
-        lastError = failure.message
-        appendLog(source: "MIDI Receiver", stream: .stderr, line: failure.message)
-        onDiagnosticEvent?(.error, "MIDI Receiver", failure.message)
+        lastError = lastMidiReceiverStderrReason.map { "\(baseMessage) \($0)" } ?? baseMessage
+        appendLog(source: "MIDI Receiver", stream: .stderr, line: lastError ?? failure.message)
+        onDiagnosticEvent?(.error, "MIDI Receiver", lastError ?? failure.message)
     }
 
     private func handleControllerServerExit(_ exitStatus: ProcessExitStatus, generation: UInt64) {
@@ -514,16 +556,17 @@ final class ProcessLifecycleManager {
         // Ensure no orphaned keyboard-bridge or mac-midi-output processes survive a server crash.
         handle.forceKill()
 
+        let baseMessage = "Controller server exited unexpectedly (code \(exitStatus.status))."
         let failure = ProcessFailure(
             kind: .exitedUnexpectedly(exitStatus.status),
-            message: "Controller server exited unexpectedly (code \(exitStatus.status))."
+            message: baseMessage
         )
         controllerServerState = .failed(failure)
         midiOutputBridgeState = .failed("Controller server exited")
         keyboardBridgeState = .failed("Controller server exited")
-        lastError = failure.message
-        appendLog(source: "Controller Server", stream: .stderr, line: failure.message)
-        onDiagnosticEvent?(.error, "Server", failure.message)
+        lastError = lastControllerServerStderrReason.map { "\(baseMessage) \($0)" } ?? baseMessage
+        appendLog(source: "Controller Server", stream: .stderr, line: lastError ?? failure.message)
+        onDiagnosticEvent?(.error, "Server", lastError ?? failure.message)
     }
 
     // MARK: - Shutdown & Readiness Utilities

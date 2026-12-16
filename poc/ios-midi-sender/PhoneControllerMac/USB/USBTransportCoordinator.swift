@@ -274,6 +274,7 @@ final class USBTransportCoordinator {
     var totalPacketsRelayed: UInt64 = 0
     var sessionDurationSeconds: Int = 0
     var lastStatusNote: String = "Awaiting USB-C iPhone attachment"
+    private(set) var isGameInputForwardingEnabled: Bool = true
 
     var onDiagnosticEvent: ((DiagnosticSeverity, String, String) -> Void)?
 
@@ -401,6 +402,26 @@ final class USBTransportCoordinator {
             lastStatusNote = "Controller disconnected — click Retry USB to reconnect"
         }
         onDiagnosticEvent?(.transport, "USB-C", "Closed active USB-C controller tunnel.")
+    }
+
+    /// Enables or pauses forwarding of live `"controls"` and `"action"` frames to the local game/MIDI server.
+    /// When paused while connected, immediately sends a zeroed control packet so held keys do not stick.
+    func setGameInputForwardingEnabled(_ enabled: Bool, reason: String? = nil) {
+        guard isGameInputForwardingEnabled != enabled else { return }
+        isGameInputForwardingEnabled = enabled
+
+        guard !enabled, isStarted, isLocalBridgeConnected, let bridge = localBridge else {
+            if let reason, isStarted {
+                onDiagnosticEvent?(.info, "Controls", reason)
+            }
+            return
+        }
+
+        let releaseFrame = #"{"type":"controls","sequence":0,"state":{"steering":0,"throttle":0,"brake":0}}"#
+        Task { @MainActor in
+            try? await bridge.sendText(releaseFrame)
+        }
+        onDiagnosticEvent?(.info, "Controls", reason ?? "Game keyboard input paused — released held keys.")
     }
 
     // MARK: - usbmuxd Event Handling
@@ -614,6 +635,10 @@ final class USBTransportCoordinator {
             totalPacketsRelayed += 1
         }
 
+        if !isGameInputForwardingEnabled, (messageType == "controls" || messageType == "action") {
+            return
+        }
+
         if let existingBridge = localBridge {
             if isLocalBridgeConnected {
                 Task { @MainActor [weak self] in
@@ -673,10 +698,15 @@ final class USBTransportCoordinator {
                 let queued = self.pendingBridgeMessages
                 self.pendingBridgeMessages.removeAll()
                 for pendingText in queued {
+                    if !self.isGameInputForwardingEnabled {
+                        let queuedType = self.extractJSONStringField("type", from: pendingText)
+                        if queuedType == "controls" || queuedType == "action" {
+                            continue
+                        }
+                    }
                     try await bridge.sendText(pendingText)
                 }
             } catch {
-                guard self.generation == connGeneration, self.localBridge === bridge else { return }
                 self.onDiagnosticEvent?(
                     .error,
                     "Bridge",

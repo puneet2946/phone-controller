@@ -37,13 +37,13 @@ enum ConnectionState: Equatable, Sendable {
     var accentColor: Color {
         switch self {
         case .disconnected:
-            return MotorsportTheme.textSecondary
+            return CompanionTheme.neutralIndicator
         case .connecting:
-            return MotorsportTheme.gold
+            return CompanionTheme.mutedBlue
         case .connected:
-            return MotorsportTheme.emerald
+            return CompanionTheme.mutedBlue
         case .error:
-            return MotorsportTheme.crimson
+            return CompanionTheme.subtleError
         }
     }
 }
@@ -126,13 +126,13 @@ enum EngineStatus: Equatable, Sendable {
     var accentColor: Color {
         switch self {
         case .standby:
-            return MotorsportTheme.textSecondary
+            return CompanionTheme.textSecondary
         case .initializing:
-            return MotorsportTheme.amber
+            return CompanionTheme.mutedBlue
         case .running:
-            return MotorsportTheme.emerald
+            return CompanionTheme.mutedBlue
         case .fault:
-            return MotorsportTheme.crimson
+            return CompanionTheme.subtleError
         }
     }
 }
@@ -143,6 +143,7 @@ enum OutputBridgeState: Equatable, Sendable {
     case streaming
     case disabled
     case permissionRequired(String)
+    case fault(String)
 
     var badgeText: String {
         switch self {
@@ -154,19 +155,23 @@ enum OutputBridgeState: Equatable, Sendable {
             return "MUTED"
         case .permissionRequired:
             return "SETUP"
+        case .fault:
+            return "FAULT"
         }
     }
 
     var accentColor: Color {
         switch self {
         case .ready:
-            return MotorsportTheme.gold
+            return CompanionTheme.textSecondary
         case .streaming:
-            return MotorsportTheme.emerald
+            return CompanionTheme.mutedBlue
         case .disabled:
-            return MotorsportTheme.textMuted
+            return CompanionTheme.textMuted
         case .permissionRequired:
-            return MotorsportTheme.amber
+            return CompanionTheme.subtleWarning
+        case .fault:
+            return CompanionTheme.subtleError
         }
     }
 }
@@ -192,13 +197,13 @@ enum DiagnosticSeverity: String, CaseIterable, Sendable {
     var color: Color {
         switch self {
         case .info:
-            return MotorsportTheme.textSecondary
+            return CompanionTheme.textSecondary
         case .transport:
-            return MotorsportTheme.gold
+            return CompanionTheme.mutedBlue
         case .warning:
-            return MotorsportTheme.amber
+            return CompanionTheme.subtleWarning
         case .error:
-            return MotorsportTheme.crimson
+            return CompanionTheme.subtleError
         }
     }
 }
