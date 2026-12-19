@@ -3,8 +3,11 @@
   <p><strong>Your iPhone. Your racing cockpit.</strong></p>
 
   <p>
-    A motion-driven racing controller for macOS, built with SwiftUI, CoreMotion,
-    WebSockets and CoreMIDI.
+    Your iPhone. Your Mac. Your Racing Wheel.
+
+PhoneController transforms your iPhone into a precision racing controller for macOS. Featuring motion-based steering, responsive touch controls, and direct USB-C connectivity, it brings a more immersive and accessible racing experience to your Mac.
+
+Built for precision. Designed for speed. Connected by USB-C.
   </p>
 
   <p>
