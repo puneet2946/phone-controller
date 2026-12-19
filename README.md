@@ -1,10 +1,8 @@
   <h1>PHONE CONTROLLER</h1>
 
-  <p><strong>Your iPhone. Your racing cockpit.</strong></p>
+  <p><strong>Your iPhone. Your Mac. Your Racing Wheel.</strong></p>
 
   <p>
-    Your iPhone. Your Mac. Your Racing Wheel.
-
 PhoneController transforms your iPhone into a precision racing controller for macOS. Featuring motion-based steering, responsive touch controls, and direct USB-C connectivity, it brings a more immersive and accessible racing experience to your Mac.
 
 Built for precision. Designed for speed. Connected by USB-C.
